@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm add *)",
+      "Bash(pnpm dlx *)",
+      "Bash(./node_modules/.bin/tailwindcss init *)",
+      "mcp__plugin_context-mode_context-mode__ctx_batch_execute",
+      "Bash(timeout 15 pnpm dev)",
+      "Bash(timeout 12 pnpm dev)",
+      "Bash(git init *)",
+      "Bash(git -C /c/Dev/EnergiseTools add .)",
+      "Bash(git -C /c/Dev/EnergiseTools status --short)"
+    ]
+  }
+}
