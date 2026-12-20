@@ -15,17 +15,25 @@ const RECENTS_KEY = 'recentTools'
 const MAX_RECENTS = 5
 
 export function recordToolVisit(toolId: string) {
-  const raw = localStorage.getItem(RECENTS_KEY)
-  const existing: string[] = raw ? JSON.parse(raw) : []
-  const updated = [toolId, ...existing.filter(id => id !== toolId)].slice(0, MAX_RECENTS)
-  localStorage.setItem(RECENTS_KEY, JSON.stringify(updated))
+  try {
+    const raw = localStorage.getItem(RECENTS_KEY)
+    const existing: string[] = raw ? JSON.parse(raw) : []
+    const updated = [toolId, ...existing.filter(id => id !== toolId)].slice(0, MAX_RECENTS)
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(updated))
+  } catch {
+    // localStorage unavailable or corrupted — proceed silently
+  }
 }
 
 function getRecentTools(): Tool[] {
-  const raw = localStorage.getItem(RECENTS_KEY)
-  if (!raw) return []
-  const ids: string[] = JSON.parse(raw)
-  return ids.flatMap(id => TOOLS.filter(t => t.id === id))
+  try {
+    const raw = localStorage.getItem(RECENTS_KEY)
+    if (!raw) return []
+    const ids: string[] = JSON.parse(raw)
+    return ids.flatMap(id => TOOLS.filter(t => t.id === id))
+  } catch {
+    return []
+  }
 }
 
 export default function HomePage() {
