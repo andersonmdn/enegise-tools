@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",
-    "lint": "eslint src --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "oxlint src",
     "typecheck": "tsc -p tsconfig.app.json --noEmit"
   },
   "dependencies": {
