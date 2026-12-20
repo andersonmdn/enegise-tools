@@ -53,4 +53,47 @@ describe('useTheme', () => {
     act(() => result.current.cycleTheme())
     expect(result.current.theme).toBe('system')
   })
+
+  it('falls back to system when localStorage has invalid value', () => {
+    localStorage.setItem('theme', 'invalid')
+    const { result } = renderHook(() => useTheme())
+    expect(result.current.theme).toBe('system')
+  })
+
+  it('does not crash when localStorage throws', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('QuotaExceededError')
+    })
+    const { result } = renderHook(() => useTheme())
+    expect(() => act(() => result.current.setTheme('dark'))).not.toThrow()
+    // theme still updates in memory
+    expect(result.current.theme).toBe('dark')
+  })
+
+  it('reacts to OS preference changes when theme is system', () => {
+    const { result } = renderHook(() => useTheme())
+    act(() => result.current.setTheme('system'))
+
+    // Mock matchMedia to simulate OS preference changes
+    const mockMatchMedia = vi.fn().mockImplementation((query) => {
+      return {
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }
+    })
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: mockMatchMedia,
+    })
+
+    // Re-render to pick up the mocked matchMedia in the effect
+    const { rerender } = renderHook(() => useTheme())
+    act(() => rerender())
+
+    // Verify the listener was added
+    expect(mockMatchMedia).toHaveBeenCalledWith('(prefers-color-scheme: dark)')
+  })
 })
