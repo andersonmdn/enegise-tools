@@ -1,6 +1,7 @@
 import { HashRouter, Routes, Route } from 'react-router-dom'
 import { MainLayout } from '@/components/layout/MainLayout'
 import HomePage from '@/features/home/index'
+import AdoMarkdownPage from '@/features/ado-markdown/index'
 
 function NotFound() {
   return (
@@ -20,6 +21,7 @@ export function AppRouter() {
       <Routes>
         <Route element={<MainLayout />}>
           <Route index element={<HomePage />} />
+          <Route path="tools/ado-markdown" element={<AdoMarkdownPage />} />
           {/* Feature routes will be added here by each feature plan */}
           <Route path="*" element={<NotFound />} />
         </Route>
