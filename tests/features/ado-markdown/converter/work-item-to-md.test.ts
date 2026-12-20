@@ -51,6 +51,33 @@ describe('workItemToMd', () => {
     expect(workItemToMd('<p>unclosed')).toBe('unclosed')
   })
 
+  describe('empty ADO lines', () => {
+    it('drops <div><br></div> between divs', () => {
+      expect(workItemToMd('<div>a</div><div><br></div><div>b</div>')).toBe('a\n\nb')
+    })
+
+    it('drops consecutive empty lines', () => {
+      expect(workItemToMd('<div>a</div><div><br></div><div><br></div><div>b</div>')).toBe('a\n\nb')
+    })
+
+    it('drops &nbsp;-only divs', () => {
+      expect(workItemToMd('<div>a</div><div>&nbsp;</div><div>b</div>')).toBe('a\n\nb')
+    })
+
+    it('returns empty string for an empty line alone', () => {
+      expect(workItemToMd('<div><br></div>')).toBe('')
+    })
+
+    it('drops empty lines inside blockquote and list items', () => {
+      expect(workItemToMd('<blockquote><div>a</div><div><br></div><div>b</div></blockquote>')).toBe('> a\n>\n> b')
+      expect(workItemToMd('<ul><li><div>a</div><div><br></div><div>b</div></li></ul>')).toBe('- a\n\n  b')
+    })
+
+    it('keeps breaks inside a paragraph with content', () => {
+      expect(workItemToMd('<p>a<br><br>b</p>')).toBe('a\\\n\\\nb')
+    })
+  })
+
   it('strips non-semantic tags keeping text', () => {
     expect(workItemToMd('<p><span style="color:red">text</span></p>')).toBe('text')
   })
