@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mdToWorkItem } from '@/features/ado-markdown/converter/md-to-work-item'
 
-const compact = (html: string) => html.replace(/>\s+</g, '><').trim()
-
 describe('mdToWorkItem', () => {
   it('returns empty string for empty or whitespace input', () => {
     expect(mdToWorkItem('')).toBe('')
@@ -10,9 +8,9 @@ describe('mdToWorkItem', () => {
   })
 
   it('converts headings and paragraphs', () => {
-    expect(compact(mdToWorkItem('# Title'))).toBe('<h1>Title</h1>')
-    expect(compact(mdToWorkItem('## Sub'))).toBe('<h2>Sub</h2>')
-    expect(compact(mdToWorkItem('Hello world'))).toBe('<p>Hello world</p>')
+    expect(mdToWorkItem('# Title')).toBe('<h1>Title</h1>')
+    expect(mdToWorkItem('## Sub')).toBe('<h2>Sub</h2>')
+    expect(mdToWorkItem('Hello world')).toBe('<p>Hello world</p>')
   })
 
   it('separates paragraphs with adjacent <p> and no whitespace or <br>', () => {
@@ -62,5 +60,26 @@ describe('mdToWorkItem', () => {
     expect(html).toContain('<th>')
     expect(html).toContain('<td>')
     expect(html).not.toMatch(/>\s+</)
+  })
+
+  it('preserves inline spacing and breaks inside list items', () => {
+    expect(mdToWorkItem('- **a** *b*')).toBe('<ul><li><strong>a</strong> <em>b</em></li></ul>')
+    expect(mdToWorkItem('- a\n  b')).toBe('<ul><li>a<br>b</li></ul>')
+    expect(mdToWorkItem('- **a**\n  **b**')).toBe('<ul><li><strong>a</strong><br><strong>b</strong></li></ul>')
+    expect(mdToWorkItem('- a  \n  b')).toBe('<ul><li>a<br>b</li></ul>')
+    expect(mdToWorkItem('- a\n\n  b\n- c')).toBe('<ul><li><p>a</p><p>b</p></li><li><p>c</p></li></ul>')
+    expect(mdToWorkItem('- **a** *b*\n  - c')).toBe(
+      '<ul><li><strong>a</strong> <em>b</em><ul><li>c</li></ul></li></ul>',
+    )
+  })
+
+  it('preserves spacing in task list items', () => {
+    const html = mdToWorkItem('- [ ] **t** *u*')
+    expect(html).toContain('<strong>t</strong> <em>u</em>')
+    expect(html).toMatch(/<input[^>]*> <strong>/)
+  })
+
+  it('adds no <br> in footnote sections', () => {
+    expect(mdToWorkItem('x[^1]\n\n[^1]: note')).not.toContain('<br>')
   })
 })
