@@ -1,10 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>energisetools</title>
+    <meta name="description" content="Ferramentas de desenvolvimento e produtividade que rodam inteiramente no navegador." />
+    <title>EnergiseTools</title>
+    <script>
+      // Applies the saved theme before first paint. Same rules as src/hooks/useTheme.ts.
+      try {
+        var saved = localStorage.getItem('theme')
+        var light =
+          saved === 'light' ||
+          (saved === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', !light)
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,80 +1,146 @@
-import { NavLink } from 'react-router-dom'
-import { Home } from 'lucide-react'
-import { cn } from '@/lib/utils/cn'
-import { TOOLS, CATEGORIES, CATEGORY_LABELS, type Tool } from '@/config/tools'
+import { useState } from 'react'
+import { Link, NavLink } from 'react-router-dom'
+import { ChevronRight, Home, Map, type LucideIcon } from 'lucide-react'
+import { Logo } from '@/components/shared/Logo'
+import { Tooltip } from '@/components/ui/tooltip'
+import { AVAILABLE_TOOLS, CATEGORY_LABELS, PLANNED_TOOLS, groupByCategory } from '@/config/tools'
+import { cn } from '@/lib/utils'
 
-function SidebarToolLink({ tool }: { tool: Tool }) {
-  const Icon = tool.icon
-  const isAvailable = tool.status === 'available'
+const ITEM_CLASS =
+  'focus-ring-inset relative flex min-h-8 items-center gap-3 rounded-md px-3 py-1.5 text-sm text-ink-muted transition-colors hover:bg-raised hover:text-ink coarse:min-h-11'
 
-  if (!isAvailable) {
-    return (
-      <div className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-muted-foreground/60 cursor-not-allowed">
-        <Icon size={14} className="shrink-0" />
-        <span className="truncate">{tool.name}</span>
-        <span className="ml-auto shrink-0 text-[10px] bg-muted text-muted-foreground rounded px-1">em breve</span>
-      </div>
-    )
-  }
-
-  return (
-    <NavLink
-      to={tool.path}
-      className={({ isActive }) =>
-        cn(
-          'flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition-colors',
-          isActive
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-        )
-      }
-    >
-      <Icon size={14} className="shrink-0" />
-      <span className="truncate">{tool.name}</span>
-    </NavLink>
-  )
+interface SidebarLinkProps {
+  to: string
+  icon: LucideIcon
+  label: string
+  collapsed: boolean
+  onNavigate?: () => void
 }
 
-export function Sidebar() {
+function SidebarLink({ to, icon: Icon, label, collapsed, onNavigate }: SidebarLinkProps) {
+  const link = (
+    <NavLink
+      to={to}
+      end
+      onClick={onNavigate}
+      aria-label={collapsed ? label : undefined}
+      className={cn(
+        ITEM_CLASS,
+        'group aria-[current=page]:bg-surface dark:aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-ink',
+        collapsed && 'justify-center px-0',
+      )}
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-1.5 left-0 hidden w-[3px] rounded-full bg-accent-ink group-aria-[current=page]:block"
+      />
+      <Icon size={16} aria-hidden className="shrink-0 group-aria-[current=page]:text-accent-ink" />
+      {!collapsed && label}
+    </NavLink>
+  )
+
+  return collapsed ? <Tooltip content={label} side="right">{link}</Tooltip> : link
+}
+
+interface SidebarProps {
+  collapsed?: boolean
+  onExpand?: () => void
+  onNavigate?: () => void
+}
+
+export function Sidebar({ collapsed = false, onExpand, onNavigate }: SidebarProps) {
+  const [plannedOpen, setPlannedOpen] = useState(false)
+
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-border bg-card">
-      <div className="flex h-14 items-center gap-2 border-b border-border px-4">
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold">
-          ET
-        </div>
-        <span className="font-semibold text-sm text-foreground">EnergiseTools</span>
-      </div>
+    <div className="flex h-full min-h-0 w-full flex-col bg-frame">
+      <Link
+        to="/"
+        onClick={onNavigate}
+        aria-label="EnergiseTools, ir para o início"
+        className={cn(
+          'focus-ring-inset flex h-12 shrink-0 items-center gap-2.5 text-sm font-semibold text-ink',
+          collapsed ? 'justify-center' : 'px-4',
+        )}
+      >
+        <Logo />
+        {!collapsed && 'EnergiseTools'}
+      </Link>
 
-      <nav className="flex-1 overflow-y-auto py-3 px-2">
-        <NavLink
-          to="/"
-          end
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2 rounded-md px-3 py-1.5 text-sm mb-3 transition-colors',
-              isActive
-                ? 'bg-primary/10 text-primary font-medium'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-            )
-          }
-        >
-          <Home size={14} className="shrink-0" />
-          <span>Início</span>
-        </NavLink>
+      <nav aria-label="Ferramentas" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4 pt-2">
+        <SidebarLink to="/" icon={Home} label="Início" collapsed={collapsed} onNavigate={onNavigate} />
 
-        {CATEGORIES.map(category => (
-          <div key={category} className="mb-4">
-            <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-              {CATEGORY_LABELS[category]}
-            </p>
-            <div className="space-y-0.5">
-              {TOOLS.filter(t => t.category === category).map(tool => (
-                <SidebarToolLink key={tool.id} tool={tool} />
-              ))}
-            </div>
+        {groupByCategory(AVAILABLE_TOOLS).map(({ category, tools }) => (
+          <div key={category} role="group" aria-label={CATEGORY_LABELS[category]} className="mt-4">
+            {collapsed ? (
+              <div aria-hidden className="mx-3 mb-2 border-t" />
+            ) : (
+              <p className="mb-1 px-3 text-xs font-medium text-ink-faint">{CATEGORY_LABELS[category]}</p>
+            )}
+            {tools.map(tool => (
+              <SidebarLink
+                key={tool.id}
+                to={tool.path}
+                icon={tool.icon}
+                label={tool.name}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+              />
+            ))}
           </div>
         ))}
+
+        <div className="mt-4">
+          {collapsed ? (
+            <>
+              <div aria-hidden className="mx-3 mb-2 border-t" />
+              <Tooltip content={`Planejadas (${PLANNED_TOOLS.length})`} side="right">
+                <button
+                  type="button"
+                  aria-label="Mostrar ferramentas planejadas"
+                  onClick={() => {
+                    setPlannedOpen(true)
+                    onExpand?.()
+                  }}
+                  className={cn(ITEM_CLASS, 'w-full justify-center px-0')}
+                >
+                  <Map size={16} aria-hidden />
+                </button>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-expanded={plannedOpen}
+                onClick={() => setPlannedOpen(open => !open)}
+                className={cn(ITEM_CLASS, 'w-full')}
+              >
+                <ChevronRight
+                  size={16}
+                  aria-hidden
+                  className={cn('shrink-0 transition-transform', plannedOpen && 'rotate-90')}
+                />
+                Planejadas
+                <span className="ml-auto text-xs tabular-nums text-ink-faint">{PLANNED_TOOLS.length}</span>
+              </button>
+              {plannedOpen &&
+                groupByCategory(PLANNED_TOOLS).map(({ category, tools }) => (
+                  <div key={category} className="mt-3">
+                    <p className="mb-1 px-3 text-xs font-medium text-ink-faint">{CATEGORY_LABELS[category]}</p>
+                    <ul>
+                      {tools.map(({ id, name, icon: Icon }) => (
+                        <li key={id} className="flex min-h-7 items-center gap-3 px-3 py-1 text-sm text-ink-faint">
+                          <Icon size={16} aria-hidden className="shrink-0" />
+                          {name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+            </>
+          )}
+        </div>
       </nav>
-    </aside>
+    </div>
   )
 }

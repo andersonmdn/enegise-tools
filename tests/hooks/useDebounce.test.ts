@@ -48,4 +48,15 @@ describe('useDebounce', () => {
     act(() => vi.advanceTimersByTime(1))
     expect(result.current).toBe('d')
   })
+
+  it('returns the current value immediately when the flush key changes', () => {
+    const { result, rerender } = renderHook(
+      ({ value, key }) => useDebounce(value, 300, key),
+      { initialProps: { value: 'a', key: 'x' } },
+    )
+    rerender({ value: 'b', key: 'x' })
+    expect(result.current).toBe('a')
+    rerender({ value: 'b', key: 'y' })
+    expect(result.current).toBe('b')
+  })
 })

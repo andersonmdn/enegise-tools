@@ -1,123 +1,94 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Search } from 'lucide-react'
+import { ToolRow } from '@/components/shared/ToolRow'
 import { Input } from '@/components/ui/input'
-import { ToolCard } from '@/components/shared/ToolCard'
 import {
-  TOOLS,
-  CATEGORIES,
+  AVAILABLE_TOOLS,
   CATEGORY_LABELS,
+  PLANNED_TOOLS,
+  groupByCategory,
   searchTools,
-  getToolsByCategory,
   type Tool,
 } from '@/config/tools'
+import { getRecentTools } from '@/lib/recent-tools'
 
-const RECENTS_KEY = 'recentTools'
-const MAX_RECENTS = 5
-
-export function recordToolVisit(toolId: string) {
-  try {
-    const raw = localStorage.getItem(RECENTS_KEY)
-    const existing: string[] = raw ? JSON.parse(raw) : []
-    const updated = [toolId, ...existing.filter(id => id !== toolId)].slice(0, MAX_RECENTS)
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(updated))
-  } catch {
-    // localStorage unavailable or corrupted — proceed silently
-  }
+function ToolList({ title, tools }: { title: string; tools: Tool[] }) {
+  if (tools.length === 0) return null
+  return (
+    <section className="mt-8">
+      <h2 className="mb-2 font-medium text-ink-muted">{title}</h2>
+      <ul className="divide-y rounded-lg border">
+        {tools.map(tool => (
+          <li key={tool.id}><ToolRow tool={tool} /></li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
-function getRecentTools(): Tool[] {
-  try {
-    const raw = localStorage.getItem(RECENTS_KEY)
-    if (!raw) return []
-    const ids: string[] = JSON.parse(raw)
-    return ids.flatMap(id => TOOLS.filter(t => t.id === id))
-  } catch {
-    return []
-  }
+function PlannedIndex() {
+  return (
+    <section className="mt-12">
+      <h2 className="font-medium text-ink-muted">Planejadas</h2>
+      <div className="mt-4 grid grid-cols-1 gap-8 sm:grid-cols-2 xl:grid-cols-4">
+        {groupByCategory(PLANNED_TOOLS).map(({ category, tools }) => (
+          <div key={category}>
+            <h3 className="border-b pb-2 text-xs font-medium text-ink-faint">{CATEGORY_LABELS[category]}</h3>
+            <ul className="mt-3 space-y-3">
+              {tools.map(tool => (
+                <li key={tool.id}>
+                  <p className="text-ink-muted">{tool.name}</p>
+                  <p className="text-xs text-ink-faint">{tool.description}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
 }
 
 export default function HomePage() {
   const [query, setQuery] = useState('')
-  const [recentTools, setRecentTools] = useState<Tool[]>([])
+  const [recentTools] = useState(getRecentTools)
 
-  useEffect(() => {
-    setRecentTools(getRecentTools())
-  }, [])
-
-  const searchResults = query.trim() ? searchTools(query) : []
   const isSearching = query.trim().length > 0
+  const results = searchTools(query)
+  const otherTools = AVAILABLE_TOOLS.filter(tool => !recentTools.includes(tool))
 
   return (
-    <div className="mx-auto max-w-4xl">
-      {/* Product header */}
-      <div className="mb-8 text-center">
-        <div className="mb-3 flex justify-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground font-bold text-lg">
-            ET
-          </div>
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">EnergiseTools</h1>
-        <p className="mt-2 text-muted-foreground">Hub de ferramentas para produtividade pessoal e desenvolvimento</p>
-      </div>
+    <div className="mx-auto max-w-5xl px-4 py-8 md:px-8 md:py-12">
+      <h1 className="text-2xl font-semibold tracking-tight text-ink">Ferramentas</h1>
+      <p className="mt-1 text-ink-muted">Tudo roda neste navegador. Seu conteúdo não é enviado para servidores.</p>
 
-      {/* Search */}
-      <div className="relative mb-8">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative mt-6">
+        <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" />
         <Input
-          placeholder="Buscar ferramentas..."
+          type="search"
+          aria-label="Buscar ferramentas"
+          placeholder="Buscar por nome ou formato"
           value={query}
           onChange={e => setQuery(e.target.value)}
           className="pl-9"
         />
       </div>
 
-      {/* Search results */}
-      {isSearching && (
-        <div className="mb-8">
-          <p className="mb-3 text-sm text-muted-foreground">
-            {searchResults.length === 0
-              ? 'Nenhuma ferramenta encontrada'
-              : `${searchResults.length} resultado${searchResults.length !== 1 ? 's' : ''}`}
+      {isSearching ? (
+        <>
+          <p role="status" className={results.length > 0 ? 'sr-only' : 'mt-8 text-ink-muted'}>
+            {results.length > 0
+              ? `Resultados: ${results.length}`
+              : `Nenhuma ferramenta corresponde a “${query.trim()}”.`}
           </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {searchResults.map(tool => (
-              <ToolCard key={tool.id} tool={tool} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Recents */}
-      {!isSearching && recentTools.length > 0 && (
-        <section className="mb-8">
-          <h2 className="mb-3 text-sm font-semibold text-muted-foreground uppercase tracking-wide">Recentes</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {recentTools.map(tool => (
-              <ToolCard key={tool.id} tool={tool} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* By category */}
-      {!isSearching && (
-        <div className="space-y-8">
-          {CATEGORIES.map(category => {
-            const tools = getToolsByCategory(category)
-            return (
-              <section key={category}>
-                <h2 className="mb-3 text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                  {CATEGORY_LABELS[category]}
-                </h2>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {tools.map(tool => (
-                    <ToolCard key={tool.id} tool={tool} />
-                  ))}
-                </div>
-              </section>
-            )
-          })}
-        </div>
+          <ToolList title="Resultados" tools={results} />
+        </>
+      ) : (
+        <>
+          <ToolList title="Continuar" tools={recentTools} />
+          <ToolList title="Disponíveis" tools={otherTools} />
+          <PlannedIndex />
+        </>
       )}
     </div>
   )

@@ -1,3 +1,4 @@
+import { SegmentedControl } from '@/components/ui/segmented-control'
 import type { ConversionDirection, ConversionMode, ConversionType } from '../types'
 
 interface ModeSelectorProps {
@@ -5,52 +6,32 @@ interface ModeSelectorProps {
   onChange: (mode: ConversionMode) => void
 }
 
-const DIRECTION_LABELS: Record<ConversionDirection, string> = {
-  'md-to-ado': 'Markdown → ADO',
-  'ado-to-md': 'ADO → Markdown',
-}
+const DIRECTIONS: { value: ConversionDirection; label: string }[] = [
+  { value: 'md-to-ado', label: 'Markdown → ADO' },
+  { value: 'ado-to-md', label: 'ADO → Markdown' },
+]
 
-const TYPE_LABELS: Record<ConversionType, string> = {
-  'work-item': 'Work Item',
-  wiki: 'Wiki',
-}
-
-const SELECT_CLASS =
-  'rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring'
+const TYPES: { value: ConversionType; label: string }[] = [
+  { value: 'work-item', label: 'Work Item' },
+  { value: 'wiki', label: 'Wiki' },
+]
 
 export function ModeSelector({ mode, onChange }: ModeSelectorProps) {
-  // Changing direction resets the ADO type to Work Item.
-  function handleDirectionChange(direction: ConversionDirection) {
-    onChange({ direction, type: 'work-item' })
-  }
-
-  function handleTypeChange(type: ConversionType) {
-    onChange({ ...mode, type })
-  }
-
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select
+    <div className="flex flex-wrap gap-2">
+      <SegmentedControl
+        label="Direção da conversão"
         value={mode.direction}
-        onChange={(e) => handleDirectionChange(e.target.value as ConversionDirection)}
-        className={SELECT_CLASS}
-        aria-label="Direção da conversão"
-      >
-        {(Object.keys(DIRECTION_LABELS) as ConversionDirection[]).map((direction) => (
-          <option key={direction} value={direction}>{DIRECTION_LABELS[direction]}</option>
-        ))}
-      </select>
-
-      <select
+        options={DIRECTIONS}
+        // Changing direction resets the ADO type to Work Item.
+        onChange={direction => onChange({ direction, type: 'work-item' })}
+      />
+      <SegmentedControl
+        label="Tipo ADO"
         value={mode.type}
-        onChange={(e) => handleTypeChange(e.target.value as ConversionType)}
-        className={SELECT_CLASS}
-        aria-label="Tipo ADO"
-      >
-        {(Object.keys(TYPE_LABELS) as ConversionType[]).map((type) => (
-          <option key={type} value={type}>{TYPE_LABELS[type]}</option>
-        ))}
-      </select>
+        options={TYPES}
+        onChange={type => onChange({ ...mode, type })}
+      />
     </div>
   )
 }

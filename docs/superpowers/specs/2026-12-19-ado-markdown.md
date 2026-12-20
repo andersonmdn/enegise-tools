@@ -28,7 +28,7 @@ Quatro direções disponíveis, selecionadas via dois selects encadeados:
 | ADO → Markdown | Work Item | Markdown padrão (a partir de HTML) |
 | ADO → Markdown | Wiki | Markdown padrão (a partir do dialeto ADO Wiki) |
 
-Quando a direção muda, o tipo ADO reseta para `Work Item`.
+Quando a direção muda, o tipo ADO reseta para `Work Item`. O texto digitado é preservado em qualquer troca de modo e convertido imediatamente no novo modo.
 
 ---
 

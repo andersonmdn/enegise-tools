@@ -44,15 +44,63 @@ describe('AdoMarkdownPage', () => {
     expect(screen.queryByText('Convertido')).not.toBeInTheDocument()
   })
 
-  it('never shows output of the old text after changing mode within the debounce window', () => {
+  it('keeps the typed text when the ADO type changes and converts it right away', () => {
     render(<AdoMarkdownPage />)
     type('# Oi')
-    act(() => { vi.advanceTimersByTime(100) })
-    fireEvent.change(screen.getByLabelText('Tipo ADO'), { target: { value: 'wiki' } })
-    expect(screen.getByRole('textbox')).toHaveValue('')
-    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => { vi.advanceTimersByTime(300) })
+    fireEvent.click(screen.getByLabelText('Wiki'))
+    expect(screen.getByRole('textbox')).toHaveValue('# Oi')
     expect(screen.queryByText('<h1>Oi</h1>')).not.toBeInTheDocument()
-    expect(screen.queryByText('Convertido')).not.toBeInTheDocument()
-    expect(screen.getByText('O resultado aparece aqui')).toBeInTheDocument()
+    expect(screen.getByText('# Oi', { selector: 'pre' })).toBeInTheDocument()
+  })
+
+  it('keeps the typed text when the direction changes and goes back to Work Item', () => {
+    render(<AdoMarkdownPage />)
+    type('<h1>Oi</h1>')
+    fireEvent.click(screen.getByLabelText('Wiki'))
+    fireEvent.click(screen.getByLabelText('ADO → Markdown'))
+    expect(screen.getByLabelText('Work Item')).toBeChecked()
+    expect(screen.getByRole('textbox')).toHaveValue('<h1>Oi</h1>')
+    expect(screen.getByText('# Oi', { selector: 'pre' })).toBeInTheDocument()
+  })
+
+  it('keeps the text after switching through every mode and back', () => {
+    render(<AdoMarkdownPage />)
+    type('# Oi')
+    for (const label of ['Wiki', 'ADO → Markdown', 'Wiki', 'Markdown → ADO']) {
+      fireEvent.click(screen.getByLabelText(label))
+    }
+    expect(screen.getByRole('textbox')).toHaveValue('# Oi')
+    expect(screen.getByText('<h1>Oi</h1>')).toBeInTheDocument()
+  })
+
+  it('never converts outdated text when the mode changes within the debounce window', () => {
+    render(<AdoMarkdownPage />)
+    type('# Antigo')
+    act(() => { vi.advanceTimersByTime(300) })
+    type('# Novo')
+    act(() => { vi.advanceTimersByTime(100) })
+    fireEvent.click(screen.getByLabelText('Wiki'))
+    expect(screen.getByText('# Novo', { selector: 'pre' })).toBeInTheDocument()
+    expect(screen.queryByText('# Antigo')).not.toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getByText('# Novo', { selector: 'pre' })).toBeInTheDocument()
+  })
+
+  it('explains a conversion failure and recovers when the text is edited', () => {
+    const tooDeep = '>'.repeat(20000) + ' a'
+    render(<AdoMarkdownPage />)
+    type(tooDeep)
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível converter este texto')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar entrada' }))
+    expect(screen.getByRole('textbox')).toHaveFocus()
+    expect(screen.getByRole('textbox')).toHaveValue(tooDeep)
+
+    type('# Oi')
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('<h1>Oi</h1>')).toBeInTheDocument()
   })
 })

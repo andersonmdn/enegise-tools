@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { TOOLS } from '@/config/tools'
+import { TOOL_PAGES } from '@/app/tool-pages'
+import { AVAILABLE_TOOLS, TOOLS, searchTools } from '@/config/tools'
 
 describe('TOOLS registry', () => {
   it('every tool has required fields', () => {
@@ -30,5 +31,20 @@ describe('TOOLS registry', () => {
     for (const tool of TOOLS) {
       expect(tool.path).toBe(`/tools/${tool.id}`)
     }
+  })
+
+  it('every available tool has a page, and no planned tool does', () => {
+    expect(AVAILABLE_TOOLS.map(t => t.id).sort()).toEqual(Object.keys(TOOL_PAGES).sort())
+  })
+})
+
+describe('searchTools', () => {
+  it('ignores accents and case', () => {
+    expect(searchTools('ANOTACOES').map(t => t.id)).toContain('notes')
+    expect(searchTools('anotações').map(t => t.id)).toContain('notes')
+  })
+
+  it('returns nothing for a blank query', () => {
+    expect(searchTools('  ')).toEqual([])
   })
 })

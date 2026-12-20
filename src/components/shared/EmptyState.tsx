@@ -4,18 +4,16 @@ interface EmptyStateProps {
   icon: LucideIcon
   title: string
   description?: string
+  action?: React.ReactNode
 }
 
-export function EmptyState({ icon: Icon, title, description }: EmptyStateProps) {
+export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon size={24} />
-      </div>
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      {description && (
-        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-      )}
+    <div className="flex h-full flex-col items-center justify-center px-6 py-16 text-center">
+      <Icon size={24} aria-hidden className="mb-4 text-ink-faint" />
+      <h1 className="text-base font-semibold text-ink">{title}</h1>
+      {description && <p className="mt-1 max-w-sm text-ink-muted">{description}</p>}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   )
 }
