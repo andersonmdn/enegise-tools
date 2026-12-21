@@ -52,4 +52,15 @@ describe('App shell', () => {
     render(<App />)
     expect(screen.getByRole('heading', { name: 'Formatador JSON: em breve' })).toBeInTheDocument()
   })
+
+  it('opens the local SRD validator only by its address, outside the menu and the search', async () => {
+    window.location.hash = '#/prototypes/srd-local-check'
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Validador Local de SRD' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation')).queryByText(/SRD/)).toBeNull()
+
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(screen.getByRole('combobox'), 'SRD')
+    expect(within(screen.getByRole('dialog')).queryByRole('option', { name: /SRD/ })).toBeNull()
+  })
 })
