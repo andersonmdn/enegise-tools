@@ -7,3 +7,12 @@ export const DATAWINDOW_EDITOR_PROTOTYPE = {
   name: 'Protótipo do Editor de DataWindow',
   path: '/prototypes/datawindow-editor',
 }
+
+/**
+ * Validador de sintaxe SRD, acessível só pelo endereço, como o protótipo acima. O texto colado é
+ * processado na memória da aba; a página em si é publicada no GitHub Pages.
+ */
+export const SRD_LOCAL_VALIDATOR = {
+  name: 'Validador Local de SRD',
+  path: '/prototypes/srd-local-check',
+}
