@@ -10,11 +10,10 @@ import { PreviewCanvas } from './components/PreviewCanvas'
 import { PropertiesPanel } from './components/PropertiesPanel'
 import { StatusBar } from './components/StatusBar'
 import { Toolbar } from './components/Toolbar'
-import { DEMO_DOCUMENT } from './demo-document'
-import { DEMO_FREEFORM } from './demo-freeform'
 import { COMFORTABLE_ZOOM, findSelected, fitZoom, objectsIn, READABLE_ZOOM, stepZoom, type SectionId } from './model'
+import { SCENARIOS } from './scenarios'
 
-const DOCUMENTS = [DEMO_DOCUMENT, DEMO_FREEFORM]
+const DOCUMENTS = SCENARIOS
 
 /** Space kept free around the paper when it is fitted to the width. */
 const MARGIN = 32
@@ -69,6 +68,30 @@ export default function DataWindowEditorPrototype() {
     observer.observe(workspace)
     observer.observe(viewport)
     return () => observer.disconnect()
+  }, [])
+
+  // Ctrl + wheel zooms the canvas, as in desktop editors. React's wheel listener is passive and cannot cancel the page zoom.
+  const zoomRef = useRef(zoom)
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
+  useEffect(() => {
+    const viewport = viewportRef.current!
+    // A touchpad pinch sends many small deltas: one zoom step only for each notch of a mouse wheel.
+    const NOTCH = 50
+    let pending = 0
+    function onWheel(event: WheelEvent) {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      pending += event.deltaY
+      if (Math.abs(pending) < NOTCH) return
+      // Updated here too, so that events arriving before the next render step from the new level.
+      zoomRef.current = stepZoom(zoomRef.current, pending < 0 ? 1 : -1)
+      pending = 0
+      setZoomChoice(zoomRef.current)
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', onWheel)
   }, [])
 
   // The tree does the same for its own rows.
@@ -198,6 +221,7 @@ export default function DataWindowEditorPrototype() {
               showGrid={showGrid}
               selectedId={selectedId}
               onSelect={select}
+              onNavigate={navigate}
             />
           ) : (
             <PreviewCanvas doc={doc} zoom={zoom} />

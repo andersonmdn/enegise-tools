@@ -5,6 +5,7 @@ import {
   findSelected,
   objectsIn,
   type Align,
+  type BandKind,
   type Border,
   type DemoDocument,
   type DemoFont,
@@ -14,6 +15,15 @@ import {
 import { OBJECT_KINDS } from '../object-kinds'
 
 const ALIGN_LABELS: Record<Align, string> = { left: 'Esquerda', center: 'Centro', right: 'Direita' }
+const BAND_KINDS: Record<BandKind, string> = {
+  header: 'Cabeçalho da página',
+  'group-header': 'Cabeçalho de grupo',
+  detail: 'Detalhe, uma vez por linha',
+  'group-trailer': 'Rodapé de grupo',
+  summary: 'Resumo, no fim do documento',
+  footer: 'Rodapé da página',
+}
+
 const BORDER_LABELS: Record<Border, string> = {
   none: 'Nenhuma',
   line: 'Linha',
@@ -34,17 +44,23 @@ export function PropertiesPanel({ doc, selectedId }: PropertiesPanelProps) {
       <>
         <Title kind="Documento" name={doc.name} mono />
         <Section title="Geral">
+          <Field label="Cenário">{doc.title}</Field>
           <Field label="Estilo">{doc.style}</Field>
+          <Field label="Bandas">{doc.bands.length}</Field>
+          {doc.groups && <Field label="Grupos">{doc.groups.length}</Field>}
           <Field label="Medidas">Pixels ilustrativos</Field>
           <Field label="Largura">{doc.width}</Field>
           <Field label="Altura">{contentHeight(doc.bands)}</Field>
         </Section>
         <Section title="Objetos">
-          {(Object.keys(OBJECT_KINDS) as ObjectKind[]).map(kind => (
-            <Field key={kind} label={OBJECT_KINDS[kind].label}>
-              {doc.objects.filter(o => o.kind === kind).length}
-            </Field>
-          ))}
+          {(Object.keys(OBJECT_KINDS) as ObjectKind[])
+            .map(kind => [kind, doc.objects.filter(o => o.kind === kind).length] as const)
+            .filter(([, count]) => count > 0)
+            .map(([kind, count]) => (
+              <Field key={kind} label={OBJECT_KINDS[kind].label}>
+                {count}
+              </Field>
+            ))}
         </Section>
         <Note>Selecione um objeto ou uma banda para ver suas propriedades.</Note>
       </>
@@ -58,6 +74,8 @@ export function PropertiesPanel({ doc, selectedId }: PropertiesPanelProps) {
         <Title kind="Banda" name={band.name} />
         <Section title="Geral">
           <Field label="Nome">{band.name}</Field>
+          <Field label="Tipo">{BAND_KINDS[band.kind]}</Field>
+          {band.groupBy && <Field label="Agrupar por" mono>{band.groupBy}</Field>}
           <Field label="Altura">{band.height}</Field>
           <Field label="Cor de fundo"><Color value={band.fill} /></Field>
           <Field label="Objetos">{objectsIn(doc, band.id).length}</Field>
@@ -92,7 +110,9 @@ export function PropertiesPanel({ doc, selectedId }: PropertiesPanelProps) {
         <Field label="Nome" mono>{object.name}</Field>
         {band && <Field label="Banda">{band.name}</Field>}
         {layer && <Field label="Camada">{layer.name}</Field>}
-        {(object.kind === 'text' || object.kind === 'groupbox') && <Field label="Texto">{object.text}</Field>}
+        {(object.kind === 'text' || object.kind === 'groupbox' || object.kind === 'button') && (
+          <Field label="Texto">{object.text}</Field>
+        )}
       </Section>
       {object.kind === 'compute' && (
         <Section title="Expressão">
@@ -130,6 +150,26 @@ function Appearance({ object }: { object: DemoObject }) {
           <Field label="Fundo"><Color value={object.fill} /></Field>
         </Section>
       )
+    case 'button':
+      return (
+        <>
+          <Section title="Comportamento">
+            <Field label="Padrão">{object.isDefault ? 'Sim' : 'Não'}</Field>
+            <Field label="Ação">Nenhuma no protótipo</Field>
+          </Section>
+          <Section title="Texto">
+            <FontFields font={object.font} />
+          </Section>
+        </>
+      )
+    case 'picture':
+      return (
+        <Section title="Imagem">
+          <Field label="Arquivo" mono>{object.fileName}</Field>
+          <Field label="Borda">{BORDER_LABELS[object.border]}</Field>
+          <p className="px-4 py-1 text-xs text-ink-faint">Nome ilustrativo. Nenhuma imagem é carregada.</p>
+        </Section>
+      )
     case 'groupbox':
       return (
         <Section title="Texto">
@@ -144,6 +184,15 @@ function Appearance({ object }: { object: DemoObject }) {
             <Section title="Dados">
               <Field label="Formato" mono>{object.format}</Field>
               {object.kind === 'column' && <Field label="Estilo de edição">{object.editStyle}</Field>}
+              {object.kind === 'column' && object.options && (
+                <Field label="Opções">{object.options.join(' · ')}</Field>
+              )}
+              {object.kind === 'column' && object.checkboxText && (
+                <Field label="Texto">{object.checkboxText}</Field>
+              )}
+              {object.kind === 'column' && object.editStyle === 'DropDownDataWindow' && (
+                <Field label="Lista">Não simulada no protótipo</Field>
+              )}
             </Section>
           )}
           <Section title="Texto">
@@ -166,6 +215,7 @@ function FontFields({ font }: { font: DemoFont }) {
       <Field label="Fonte">{font.family}</Field>
       <Field label="Tamanho">{font.size}</Field>
       <Field label="Peso">{font.bold ? 'Negrito' : 'Normal'}</Field>
+      {font.italic && <Field label="Estilo">Itálico</Field>}
     </>
   )
 }

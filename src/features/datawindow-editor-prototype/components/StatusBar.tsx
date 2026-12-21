@@ -23,7 +23,10 @@ function describe(doc: DemoDocument, selectedId: string | null): string[] {
 }
 
 export function StatusBar({ doc, selectedId, isLayout }: StatusBarProps) {
-  const parts = isLayout ? describe(doc, selectedId) : [`${doc.rows.length} registros no Detail`]
+  // Short enough for a phone, beside the object count.
+  const parts = isLayout
+    ? describe(doc, selectedId)
+    : [doc.groups ? `${doc.rows.length} registros em ${doc.groups.length} grupos` : `${doc.rows.length} registros no Detail`]
   return (
     <div className="flex h-8 shrink-0 items-center justify-between gap-4 border-t bg-raised px-4 text-xs tabular-nums text-ink-faint">
       <p role="status" className="flex min-w-0 gap-3 overflow-hidden whitespace-nowrap">
