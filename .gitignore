@@ -29,3 +29,10 @@ dist-ssr
 nul
 
 /referencias/
+
+# Secrets and PowerBuilder sources. Only reviewed fixtures may be committed.
+.env
+.env.*
+*.pbl
+*.srd
+!tests/features/datawindow-editor/fixtures/**/*.srd
