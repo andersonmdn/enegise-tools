@@ -52,7 +52,7 @@ export const TOOLS: Tool[] = [
     category: 'development',
     icon: Braces,
     path: '/tools/json-formatter',
-    status: 'available',
+    status: 'in-development',
     keywords: ['json', 'format', 'validate', 'minify', 'pretty'],
   },
   {
@@ -62,7 +62,7 @@ export const TOOLS: Tool[] = [
     category: 'productivity',
     icon: StickyNote,
     path: '/tools/notes',
-    status: 'available',
+    status: 'in-development',
     keywords: ['notes', 'anotações', 'texto', 'local'],
   },
   {
@@ -72,7 +72,7 @@ export const TOOLS: Tool[] = [
     category: 'productivity',
     icon: CheckSquare,
     path: '/tools/checklists',
-    status: 'available',
+    status: 'in-development',
     keywords: ['checklist', 'lista', 'tarefa', 'progresso'],
   },
   {
@@ -226,16 +226,24 @@ export const CATEGORY_LABELS: Record<ToolCategory, string> = {
   quality: 'Qualidade',
 }
 
-export function getToolsByCategory(category: ToolCategory): Tool[] {
-  return TOOLS.filter(t => t.category === category)
+export const AVAILABLE_TOOLS = TOOLS.filter(t => t.status === 'available')
+export const PLANNED_TOOLS = TOOLS.filter(t => t.status === 'in-development')
+
+/** Groups tools by category in display order, leaving out empty categories. */
+export function groupByCategory(tools: Tool[]): { category: ToolCategory; tools: Tool[] }[] {
+  return CATEGORIES.map(category => ({
+    category,
+    tools: tools.filter(t => t.category === category),
+  })).filter(group => group.tools.length > 0)
 }
 
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+/** Matches name, description and keywords, ignoring case and accents. */
 export function searchTools(query: string): Tool[] {
-  const q = query.toLowerCase().trim()
+  const q = normalize(query.trim())
   if (!q) return []
-  return TOOLS.filter(t =>
-    t.name.toLowerCase().includes(q) ||
-    t.description.toLowerCase().includes(q) ||
-    t.keywords.some(k => k.toLowerCase().includes(q))
-  )
+  return TOOLS.filter(t => [t.name, t.description, ...t.keywords].some(text => normalize(text).includes(q)))
 }

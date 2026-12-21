@@ -2,45 +2,128 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../assets/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/*
+ * Design tokens, as RGB channels so Tailwind can apply opacity.
+ * Surfaces: frame (app chrome) < surface (work area) < raised (hover, toolbars, menus).
+ * Every ink and status colour is at least 4.5:1 on all three surfaces.
+ */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --primary: 239 84% 67%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 239 84% 67%;
-    --radius: 0.5rem;
+    color-scheme: light;
+    --frame: 237 239 243;
+    --surface: 255 255 255;
+    --raised: 246 247 249;
+    --line: 221 225 232;
+    --line-strong: 128 139 155;
+    --ink: 22 27 36;
+    --ink-muted: 80 91 107;
+    --ink-faint: 98 109 125;
+    --accent: 91 92 240;
+    --accent-hover: 76 77 222;
+    --accent-ink: 71 72 214;
+    --success: 26 116 70;
+    --warning: 138 88 0;
+    --danger: 191 47 56;
+    --shadow-overlay: 0 12px 32px rgb(22 27 36 / 0.16);
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --primary: 239 84% 67%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 239 84% 67%;
+    color-scheme: dark;
+    --frame: 14 17 23;
+    --surface: 21 26 34;
+    --raised: 29 35 45;
+    --line: 38 45 56;
+    --line-strong: 100 112 131;
+    --ink: 230 233 239;
+    --ink-muted: 163 173 187;
+    --ink-faint: 129 139 154;
+    --accent: 91 92 240;
+    --accent-hover: 76 77 222;
+    --accent-ink: 165 168 255;
+    --success: 76 195 138;
+    --warning: 229 168 75;
+    --danger: 245 128 132;
+    --shadow-overlay: 0 16px 40px rgb(0 0 0 / 0.5);
+  }
+
+  * {
+    @apply border-line;
+  }
+
+  body {
+    @apply bg-frame font-sans text-sm text-ink antialiased;
+  }
+
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
-@layer base {
-  * { @apply border-border; }
-  body {
-    @apply bg-background text-foreground;
-    font-family: 'Inter', ui-sans-serif, system-ui;
+@layer components {
+  /* Single focus treatment for every interactive element. */
+  .focus-ring {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface;
+  }
+
+  /* For controls that touch the edge of their container, where an outer ring would be clipped. */
+  .focus-ring-inset {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-ink;
+  }
+
+  /* Editors hold focus most of the time: a line on top and an accent caret instead of a full ring. */
+  .focus-line {
+    caret-color: rgb(var(--accent-ink));
+    @apply outline-none focus-visible:shadow-[inset_0_2px_0_rgb(var(--accent-ink))];
+  }
+
+  /* Text being edited or read as source: 14/22 mono. */
+  .code-text {
+    @apply font-mono text-sm;
+    line-height: 22px;
+    tab-size: 2;
+    font-variant-ligatures: none;
+  }
+
+  /* Rendered document preview. Colours come from the typography theme in tailwind.config.ts. */
+  .document {
+    @apply prose prose-sm max-w-[72ch];
+  }
+  .document > :first-child {
+    margin-top: 0;
+  }
+  .document .contains-task-list {
+    list-style: none;
+    padding-left: 0;
+  }
+  .document .task-list-item {
+    padding-left: 0;
+  }
+  .document input[type='checkbox'] {
+    accent-color: rgb(var(--accent));
+    margin: 0 0.5em 0 0;
+    vertical-align: -0.1em;
   }
 }
