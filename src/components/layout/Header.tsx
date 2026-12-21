@@ -3,6 +3,7 @@ import { Menu, PanelLeft, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip } from '@/components/ui/tooltip'
+import { DATAWINDOW_EDITOR_PROTOTYPE } from '@/config/prototypes'
 import { CATEGORY_LABELS, TOOLS } from '@/config/tools'
 import { ThemeMenu } from './ThemeMenu'
 
@@ -11,6 +12,12 @@ interface HeaderProps {
   onToggleSidebar: () => void
   onOpenMenu: () => void
   onOpenSearch: () => void
+}
+
+function pageName(pathname: string): string {
+  if (pathname === '/') return 'Início'
+  if (pathname === DATAWINDOW_EDITOR_PROTOTYPE.path) return DATAWINDOW_EDITOR_PROTOTYPE.name
+  return 'Página não encontrada'
 }
 
 export function Header({ sidebarCollapsed, onToggleSidebar, onOpenMenu, onOpenSearch }: HeaderProps) {
@@ -43,7 +50,7 @@ export function Header({ sidebarCollapsed, onToggleSidebar, onOpenMenu, onOpenSe
             <span className="text-balance font-medium leading-[18px] text-ink">{tool.name}</span>
           </>
         ) : (
-          <span className="font-medium text-ink">{pathname === '/' ? 'Início' : 'Página não encontrada'}</span>
+          <span className="font-medium text-ink">{pageName(pathname)}</span>
         )}
       </div>
 

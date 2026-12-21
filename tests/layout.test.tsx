@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/app/App'
 import { PLANNED_TOOLS } from '@/config/tools'
 
 describe('App shell', () => {
+  // The converter page is lazy. Loading the module here leaves nothing but rendering to wait for below,
+  // however busy the machine is.
+  beforeAll(() => import('@/features/ado-markdown'))
+
   beforeEach(() => {
     localStorage.clear()
     window.location.hash = '#/'
