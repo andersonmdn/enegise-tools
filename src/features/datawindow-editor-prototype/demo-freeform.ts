@@ -1,4 +1,4 @@
-import { at, BOLD, column, compute, integer, MUTED, INK, money, REGULAR, RULE, sumOf, text } from './demo-builders'
+import { at, band, BOLD, column, compute, integer, MUTED, INK, LAYERS, money, REGULAR, RULE, sumOf, text } from './demo-builders'
 import type { DemoDocument, DemoObject } from './model'
 
 const GREEN = '#2f5148'
@@ -126,18 +126,12 @@ const ITEMS = [
 
 export const DEMO_FREEFORM: DemoDocument = {
   name: 'dw_demo_ficha',
+  title: 'Ficha de equipamento',
   style: 'Freeform',
+  features: ['Um registro por ficha', 'Rótulos ao lado dos campos', 'Campo de várias linhas'],
   width: 640,
-  bands: [
-    { id: 'header', name: 'Header', height: 48, fill: '#ffffff' },
-    { id: 'detail', name: 'Detail', height: 320, fill: '#ffffff' },
-    { id: 'summary', name: 'Summary', height: 38, fill: '#f6f8f7' },
-    { id: 'footer', name: 'Footer', height: 30, fill: '#ffffff' },
-  ],
-  layers: [
-    { id: 'background', name: 'Background' },
-    { id: 'foreground', name: 'Foreground' },
-  ],
+  bands: [band('header', 48), band('detail', 320), band('summary', 38, '#f6f8f7'), band('footer', 30)],
+  layers: LAYERS,
   objects,
   values: {
     c_emissao: 'Emissão: 15/01/2030',

@@ -1,4 +1,4 @@
-import { at, BOLD, column, compute, INK, integer, money, MUTED, REGULAR, RULE, sumOf, text } from './demo-builders'
+import { at, band, BOLD, column, compute, INK, integer, LAYERS, money, MUTED, REGULAR, RULE, sumOf, text } from './demo-builders'
 import type { Align, DemoDocument, DemoObject, TextObject, Values } from './model'
 
 const NAVY = '#24405f'
@@ -124,18 +124,12 @@ const rows: Values[] = ITEMS.map(item => ({
 
 export const DEMO_DOCUMENT: DemoDocument = {
   name: 'dw_demo_pedidos',
+  title: 'Relação de pedidos',
   style: 'Tabular',
+  features: ['Cabeçalho com identificação', 'Totais no Summary', 'Camadas Background e Foreground'],
   width: 820,
-  bands: [
-    { id: 'header', name: 'Header', height: 144, fill: '#ffffff' },
-    { id: 'detail', name: 'Detail', height: 30, fill: '#ffffff' },
-    { id: 'summary', name: 'Summary', height: 92, fill: '#ffffff' },
-    { id: 'footer', name: 'Footer', height: 32, fill: '#fafbfc' },
-  ],
-  layers: [
-    { id: 'background', name: 'Background' },
-    { id: 'foreground', name: 'Foreground' },
-  ],
+  bands: [band('header', 144), band('detail', 30), band('summary', 92), band('footer', 32, '#fafbfc')],
+  layers: LAYERS,
   objects,
   values: {
     c_emissao: '15/01/2030',
