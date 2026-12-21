@@ -3,7 +3,7 @@ import { Menu, PanelLeft, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip } from '@/components/ui/tooltip'
-import { DATAWINDOW_EDITOR_PROTOTYPE, SRD_LOCAL_VALIDATOR } from '@/config/prototypes'
+import { DATAWINDOW_EDITOR_PROTOTYPE, SRD_LOCAL_VALIDATOR, SRD_READER_LAB } from '@/config/prototypes'
 import { CATEGORY_LABELS, TOOLS } from '@/config/tools'
 import { ThemeMenu } from './ThemeMenu'
 
@@ -18,6 +18,7 @@ function pageName(pathname: string): string {
   if (pathname === '/') return 'Início'
   if (pathname === DATAWINDOW_EDITOR_PROTOTYPE.path) return DATAWINDOW_EDITOR_PROTOTYPE.name
   if (pathname === SRD_LOCAL_VALIDATOR.path) return SRD_LOCAL_VALIDATOR.name
+  if (pathname === SRD_READER_LAB.path) return SRD_READER_LAB.name
   return 'Página não encontrada'
 }
 

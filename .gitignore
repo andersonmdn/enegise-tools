@@ -29,6 +29,7 @@ dist-ssr
 nul
 
 /referencias/
+/exemplos/
 
 # Secrets and PowerBuilder sources. Only reviewed fixtures may be committed.
 .env
