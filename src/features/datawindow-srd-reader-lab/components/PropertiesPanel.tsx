@@ -1,5 +1,7 @@
 import { AlertTriangle, ChevronRight, Info, OctagonX } from 'lucide-react'
 import { absentFieldsOf, fieldsOf, GROUP_LABELS, GROUP_ORDER, supportOf, type FieldModel } from '../edit/properties'
+import { REFERENCE_LABELS, type ReferenceScan } from '../edit/references'
+import type { DataField } from '../model/fields'
 import { CATEGORY_LABELS, elementTitle, kindLabel, READING_LABELS, usedAttributes } from '../model/labels'
 import type { LabAttr, LabDiagnostic, LabElement, SourceSpan } from '../model/types'
 import { hasHexMarker, integerAttr, splitExpression } from '../model/values'
@@ -26,6 +28,12 @@ interface PropertiesPanelProps {
   onInsert: (name: string, raw: string) => CommitResult
   /** Retira um atributo incluído nesta sessão. */
   onRemoveAdded: (name: string) => void
+  /** Onde o nome do elemento é citado; `null` quando ele não tem nome. */
+  references: ReferenceScan | null
+  /** Column: campo de `table(...)` que ela representa. */
+  field: DataField | null
+  /** Elemento novo: atributos copiados do modelo que merecem revisão. */
+  inherited: readonly string[]
 }
 
 /** Conteúdo bruto muito longo, como `data(...)`, é cortado na tela; o arquivo não é alterado. */
@@ -50,6 +58,9 @@ export function PropertiesPanel({
   onCommit,
   onInsert,
   onRemoveAdded,
+  references,
+  field,
+  inherited,
 }: PropertiesPanelProps) {
   if (!element) {
     return <p className="p-4 text-ink-muted">Selecione um elemento na estrutura ou na visualização.</p>
@@ -73,6 +84,11 @@ export function PropertiesPanel({
         )}
         {isNew && (
           <p className="mt-1 text-xs text-success">Acrescentado nesta sessão: identidade e nome próprios, atributos copiados do modelo.</p>
+        )}
+        {isNew && inherited.length > 0 && (
+          <p role="note" className="mt-1 text-xs text-warning">
+            Herdados do modelo, revise: {inherited.join(', ')}.
+          </p>
         )}
       </div>
 
@@ -137,13 +153,23 @@ export function PropertiesPanel({
 
       <div className="space-y-4 px-4 pt-3">
         {tableColumn && (
-          <p className="text-sm text-ink-muted">
-            Coluna da fonte de dados:{' '}
-            <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(tableColumn.id)}>
-              {elementTitle(tableColumn)}
-            </button>
-          </p>
+          <section aria-label="Campo de dados" className="text-sm">
+            <h4 className="mb-1 font-medium text-ink">Campo de dados</h4>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5">
+              <Field label="Campo" value={field?.name ?? tableColumn.name} mono />
+              <Field label="id" value={field ? String(field.index) : null} mono />
+              <Field label="Tipo" value={field?.type ?? null} mono />
+            </dl>
+            <p className="mt-1 text-xs text-ink-faint">
+              O objeto visual mostra este campo. Excluir a Column remove só o objeto; a definição continua em table(...) (RN-03).{' '}
+              <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(tableColumn.id)}>
+                Ver definição
+              </button>
+            </p>
+          </section>
         )}
+
+        {references && <References scan={references} onSelect={onSelect} />}
 
         {diagnostics.length > 0 && (
           <section aria-label="Limitações deste elemento">
@@ -183,6 +209,38 @@ function sortFields(fields: FieldModel[]): FieldModel[] {
     return index < 0 ? GEOMETRY_ORDER.length : index
   }
   return [...fields].sort((a, b) => rank(a) - rank(b))
+}
+
+function References({ scan, onSelect }: { scan: ReferenceScan; onSelect: (id: string) => void }) {
+  return (
+    <section aria-label="Referências conhecidas" className="text-sm">
+      <h4 className="mb-1 font-medium text-ink">Referências conhecidas ({COUNT.format(scan.references.length)})</h4>
+      {scan.references.length === 0 ? (
+        <p className="text-xs text-ink-muted">Nenhuma expressão conhecida do documento cita este nome.</p>
+      ) : (
+        <ul className="space-y-1">
+          {scan.references.map((reference) => (
+            <li key={`${reference.itemKey}:${reference.attr}:${reference.kind}`} className="text-xs text-ink">
+              <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(reference.itemKey)}>
+                {reference.keyword}
+                {reference.ownerName ? ` ${reference.ownerName}` : ''}
+              </button>{' '}
+              <span className="code-text">{reference.attr}</span>: {REFERENCE_LABELS[reference.kind]}
+            </li>
+          ))}
+        </ul>
+      )}
+      {scan.unverified.length > 0 && (
+        <p className="mt-1 text-xs text-warning">
+          {scan.unverified.length === 1 ? 'Uma expressão não pôde ser analisada' : `${COUNT.format(scan.unverified.length)} expressões não puderam ser analisadas`}
+          : a lista pode estar incompleta.
+        </p>
+      )}
+      <p className="mt-1 text-[11px] text-ink-faint">
+        Analisa Compute, expressões ~t e group by, sem avaliar nada. SQL de table(...) e scripts do aplicativo não são verificados.
+      </p>
+    </section>
+  )
 }
 
 function Section({ title, open, children }: { title: string; open: boolean; children: React.ReactNode }) {

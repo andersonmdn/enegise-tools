@@ -97,9 +97,9 @@ describe('estrutura: geometria, duplicação, exclusão e criação', () => {
     expect(nameOf(again.items.find((candidate) => candidate.key === 'n2')!)).toBe('t_b_2')
   })
 
-  it('recusa duplicar Column (RN-04) e tudo o que não é controle', () => {
+  it('recusa duplicar Column (DP-09) e tudo o que não é controle', () => {
     const tree = parse(LAYOUT_SRD)
-    expect(() => duplicateControls(tree, [keyOf(tree, 'campo_a')], minter(), 8, 8)).toThrow(/RN-04/)
+    expect(() => duplicateControls(tree, [keyOf(tree, 'campo_a')], minter(), 8, 8)).toThrow(/DP-09/)
     const table = tree.items.find((candidate) => candidate.keyword === 'table')!
     expect(() => duplicateControls(tree, [table.key], minter(), 8, 8)).toThrow()
   })

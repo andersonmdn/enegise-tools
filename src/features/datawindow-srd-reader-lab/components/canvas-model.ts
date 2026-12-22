@@ -1,4 +1,5 @@
 import type { Geometry, LabBand, LabElement } from '../model/types'
+export type { CreateKind } from '../edit/templates'
 
 /** Tipos e funções do desenho usados também pela área de trabalho e pela árvore. */
 
@@ -10,8 +11,6 @@ export function selectModeOf(event: { ctrlKey: boolean; metaKey: boolean; shiftK
   if (event.shiftKey) return 'range'
   return 'replace'
 }
-
-export type CreateKind = 'text' | 'line' | 'rectangle'
 
 /**
  * Ponto inicial e, se o usuário arrastou, ponto final, em unidades nativas relativas à banda.

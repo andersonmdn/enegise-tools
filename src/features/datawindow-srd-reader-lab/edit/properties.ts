@@ -27,26 +27,33 @@ import {
 
 export type EditorKind = 'integer' | 'text' | 'longtext' | 'expression' | 'conditional' | 'switch' | 'raw'
 
-export type PropertyGroup = 'geometry' | 'content' | 'font' | 'appearance' | 'visibility' | 'other' | 'readonly'
+export type PropertyGroup = 'geometry' | 'content' | 'font' | 'appearance' | 'behavior' | 'editstyle' | 'visibility' | 'other' | 'readonly'
 
 export const GROUP_LABELS: Record<PropertyGroup, string> = {
   geometry: 'Posição e tamanho',
   content: 'Conteúdo',
   font: 'Fonte',
   appearance: 'Aparência',
+  behavior: 'Comportamento',
+  editstyle: 'Estilo de edição',
   visibility: 'Visibilidade',
   other: 'Outros atributos',
   readonly: 'Somente leitura',
 }
 
-export const GROUP_ORDER: readonly PropertyGroup[] = ['geometry', 'content', 'font', 'appearance', 'visibility', 'other', 'readonly']
+export const GROUP_ORDER: readonly PropertyGroup[] = ['geometry', 'content', 'font', 'appearance', 'behavior', 'editstyle', 'visibility', 'other', 'readonly']
 
 interface PropertyDef {
   readonly label: string
   readonly group: PropertyGroup
   /** Editor previsto quando o valor tem a forma esperada. */
-  readonly editor: 'integer' | 'text' | 'longtext' | 'expression' | 'switch'
+  readonly editor: 'integer' | 'text' | 'longtext' | 'expression' | 'switch' | 'raw'
   readonly hint?: string
+  /**
+   * Tipos de controle em que a definição vale (edição contextual). Em outro tipo, o atributo
+   * aparece como "outro atributo", com valor bruto.
+   */
+  readonly kinds?: readonly string[]
 }
 
 const COLOR_HINT = 'Número como está no SRD, sem conversão de cor (V-04 pendente)'
@@ -64,9 +71,20 @@ const CONTROL_PROPERTIES: Record<string, PropertyDef> = {
   x2: { label: 'X2', group: 'geometry', editor: 'integer', hint: UNIT_HINT },
   y2: { label: 'Y2', group: 'geometry', editor: 'integer', hint: UNIT_HINT },
   text: { label: 'Texto', group: 'content', editor: 'longtext' },
-  expression: { label: 'Expressão', group: 'content', editor: 'expression', hint: 'Editada como texto; não é avaliada' },
-  format: { label: 'Formato', group: 'content', editor: 'text' },
-  filename: { label: 'Arquivo da imagem', group: 'content', editor: 'text', hint: 'A imagem não é carregada' },
+  expression: { label: 'Expressão', group: 'content', editor: 'expression', hint: 'Editada como texto; não é avaliada', kinds: ['compute'] },
+  format: { label: 'Formato', group: 'content', editor: 'text', hint: 'Máscara de exibição, gravada como está; não é aplicada no desenho', kinds: ['column', 'compute'] },
+  filename: { label: 'Arquivo da imagem', group: 'content', editor: 'text', hint: 'A imagem não é carregada', kinds: ['bitmap', 'button'] },
+  tag: { label: 'Tag', group: 'other', editor: 'text' },
+  tabsequence: {
+    label: 'Ordem de tabulação (tabsequence)',
+    group: 'behavior',
+    editor: 'integer',
+    hint: '0 fica fora da ordem de tabulação (TabSequence); o laboratório não reordena os demais',
+    kinds: ['column', 'compute', 'button'],
+  },
+  protect: { label: 'Protegido (protect)', group: 'behavior', editor: 'switch', hint: '1 protegido, 0 editável (Protect)', kinds: ['column'] },
+  action: { label: 'Ação (action)', group: 'behavior', editor: 'integer', hint: `${CODE_HINT}. Copiada do modelo ao criar: revise`, kinds: ['button'] },
+  'edit.limit': { label: 'Limite de caracteres (edit.limit)', group: 'editstyle', editor: 'integer', hint: 'Valor do SRD, sem interpretação', kinds: ['column'] },
   'font.face': { label: 'Fonte', group: 'font', editor: 'text' },
   'font.height': { label: 'Tamanho (font.height)', group: 'font', editor: 'integer', hint: 'Negativo: pontos; positivo: unidade do DataWindow. Gravado como está' },
   'font.weight': { label: 'Peso (font.weight)', group: 'font', editor: 'integer', hint: CODE_HINT },
@@ -164,13 +182,37 @@ export interface FieldModel {
 /** Campos do painel para o elemento, na ordem do arquivo dentro de cada grupo. */
 export function fieldsOf(element: LabElement): FieldModel[] {
   const support = supportOf(element)
-  return (element.attrs ?? []).map((attr, attrIndex) => fieldOf(attr, attrIndex, support))
+  return (element.attrs ?? []).map((attr, attrIndex) => fieldOf(attr, attrIndex, support, element.control))
 }
 
-function fieldOf(attr: LabAttr, attrIndex: number, support: ElementSupport): FieldModel {
+/**
+ * Prefixos dos atributos de estilo de edição de Column (doc 02: edit, editmask, ddlb, dddw,
+ * checkbox, radiobuttons). Fonte única: o painel e a escolha de modelos (`templates.ts`) usam esta lista.
+ */
+export const EDIT_STYLE_PREFIXES: readonly string[] = ['edit.', 'editmask.', 'ddlb.', 'dddw.', 'checkbox.', 'radiobuttons.']
+
+/** Atributos de estilo de edição sem definição própria: agrupados, editados como valor bruto. */
+const EDIT_STYLE_DEF: PropertyDef = {
+  label: '',
+  group: 'editstyle',
+  editor: 'raw',
+  hint: 'Estilo de edição da coluna: valor como está no SRD; o laboratório não interpreta as opções',
+  kinds: ['column'],
+}
+
+/** Definição do atributo para o tipo de controle, ou nenhuma (edição contextual centralizada). */
+function definitionFor(support: ElementSupport, lower: string, control: string | null): PropertyDef | undefined {
+  const exact = support.properties[lower]
+  const def = exact ?? (EDIT_STYLE_PREFIXES.some((prefix) => lower.startsWith(prefix)) && support.rawOthers ? EDIT_STYLE_DEF : undefined)
+  if (!def) return undefined
+  if (def.kinds && (!control || !def.kinds.includes(control))) return undefined
+  return def
+}
+
+function fieldOf(attr: LabAttr, attrIndex: number, support: ElementSupport, control: string | null): FieldModel {
   const lower = attr.name.toLowerCase()
-  const def = support.properties[lower]
-  const base = { attrIndex, name: attr.name, raw: attr.raw, label: def?.label ?? attr.name, hint: def?.hint ?? null }
+  const def = definitionFor(support, lower, control)
+  const base = { attrIndex, name: attr.name, raw: attr.raw, label: def?.label || attr.name, hint: def?.hint ?? null }
   const readonly = (reason: string): FieldModel => ({ ...base, group: 'readonly', editor: { kind: 'readonly', reason } })
 
   if (!support.editable) return readonly(support.reason ?? 'sem edição')
@@ -188,6 +230,8 @@ function fieldOf(attr: LabAttr, attrIndex: number, support: ElementSupport): Fie
   if (!def) return { ...base, group, editor: { kind: 'raw' } }
 
   switch (def.editor) {
+    case 'raw':
+      return { ...base, group, editor: { kind: 'raw' } }
     case 'integer':
       return { ...base, group, editor: { kind: isIntegerRaw(attr.raw) ? 'integer' : 'raw' } }
     case 'switch':
@@ -228,6 +272,8 @@ export interface CatalogEntry {
 type ControlKind = NonNullable<LabElement['control']>
 
 const TEXTUAL: readonly ControlKind[] = ['text', 'column', 'compute']
+/** Controles ligados a dados ou expressões. */
+const DATA: readonly ControlKind[] = ['column', 'compute']
 const BOXES: readonly ControlKind[] = ['text', 'column', 'compute', 'rectangle', 'roundrectangle', 'ellipse', 'bitmap', 'button', 'groupbox']
 const SHAPES: readonly ControlKind[] = ['rectangle', 'roundrectangle', 'ellipse']
 const PEN: readonly ControlKind[] = ['line', ...SHAPES]
@@ -276,6 +322,26 @@ export const CATALOG: readonly CatalogEntry[] = [
     restriction: 'Só aparece no PowerBuilder com fundo opaco (background.mode), que o laboratório não inclui',
   },
   { name: 'border', label: 'Borda', group: 'appearance', editor: 'integer', kinds: TEXTUAL, insertable: TEXTUAL, hint: CODE_HINT, restriction: null },
+  {
+    name: 'format',
+    label: 'Formato',
+    group: 'content',
+    editor: 'text',
+    kinds: DATA,
+    insertable: DATA,
+    hint: 'Máscara de exibição do PowerBuilder, gravada como está; não é aplicada no desenho',
+    restriction: 'O laboratório não confere a máscara contra o tipo do campo',
+  },
+  {
+    name: 'tabsequence',
+    label: 'Ordem de tabulação (tabsequence)',
+    group: 'behavior',
+    editor: 'integer',
+    kinds: DATA,
+    insertable: [],
+    hint: '0 fica fora da ordem de tabulação (TabSequence)',
+    restriction: null,
+  },
   { name: 'pen.color', label: 'Cor do traço', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: COLOR_HINT, restriction: null },
   { name: 'pen.width', label: 'Espessura do traço', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: UNIT_HINT, restriction: null },
   { name: 'pen.style', label: 'pen.style', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: CODE_HINT, restriction: null },

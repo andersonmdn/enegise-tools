@@ -8,15 +8,23 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  Circle,
+  Columns3,
   CopyPlus,
+  Group,
+  Image,
   Minus,
   MousePointer2,
+  RectangleHorizontal,
+  Sigma,
   Square,
+  SquareRoundCorner,
   StretchHorizontal,
   StretchVertical,
   Trash2,
   Type,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
@@ -25,7 +33,10 @@ import { downloadBytes } from '../edit/download'
 import type { ExportResult } from '../edit/export'
 import { align, clampDelta, distribute, equalize, layoutProblem, moveAll, placedOf, resizeAll, type AlignEdge, type Axis, type Dimension } from '../edit/layout'
 import { encodeBatch, type BatchField, type FieldModel } from '../edit/properties'
+import { removalImpact, scanReferences } from '../edit/references'
+import { CREATABLE, createDef, inheritedToReview, pickTemplate, type PaletteGroup, type TemplatePick } from '../edit/templates'
 import {
+  columnCreationProblem,
   createControl,
   duplicateControls,
   duplicationProblem,
@@ -36,6 +47,7 @@ import {
   writeAttr,
   writeGeometries,
 } from '../edit/structure'
+import { dataFields, fieldOfColumn, type DataField } from '../model/fields'
 import { elementTitle, indexElements } from '../model/labels'
 import type { Geometry, LabDiagnostic, LabElement } from '../model/types'
 import type { LabLoad } from '../read/load'
@@ -51,6 +63,8 @@ import { DiagnosticsPanel } from './DiagnosticsPanel'
 import { DocumentBar } from './DocumentBar'
 import { EditorToolbar } from './EditorToolbar'
 import { ExportDialog } from './ExportDialog'
+import { ExpressionDialog } from './ExpressionDialog'
+import { FieldsPanel } from './FieldsPanel'
 import { FileSummary } from './FileSummary'
 import { LayoutToolbar, type ToolbarAction } from './LayoutToolbar'
 import { PropertiesPanel } from './PropertiesPanel'
@@ -63,6 +77,13 @@ import { fitZoom, GUTTER, PAPER_MARGIN, stepZoom } from './zoom'
 type Loaded = Extract<LabLoad, { status: 'loaded' }>
 type Tab = 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
 type PanelId = 'tree' | 'details'
+type LeftTab = 'tree' | 'fields'
+/** Compute aguardando a expressão: banda e geometria já escolhidas no desenho. */
+interface PendingCompute {
+  readonly templateKey: string
+  readonly band: string
+  readonly geometry: Geometry
+}
 
 /** De onde veio a seleção: define se o desenho e a árvore rolam até o elemento. */
 type Origin = 'canvas' | 'outside'
@@ -83,7 +104,19 @@ const LARGE_STEP = 10
 /** Deslocamento da cópia ao duplicar, em pixels CSS a 100%. */
 const DUPLICATE_OFFSET = 8
 
-const CREATE_LABELS: Record<CreateKind, string> = { text: 'Text', line: 'Line', rectangle: 'Rectangle' }
+const CREATE_ICONS: Record<CreateKind, LucideIcon> = {
+  text: Type,
+  compute: Sigma,
+  column: Columns3,
+  line: Minus,
+  rectangle: Square,
+  roundrectangle: SquareRoundCorner,
+  ellipse: Circle,
+  button: RectangleHorizontal,
+  groupbox: Group,
+  bitmap: Image,
+}
+const PALETTE_ORDER: readonly PaletteGroup[] = ['data', 'shape', 'control']
 const ALIGN_ACTIONS: readonly { edge: AlignEdge; label: string; icon: ToolbarAction['icon'] }[] = [
   { edge: 'left', label: 'Alinhar à esquerda', icon: AlignStartVertical },
   { edge: 'hcenter', label: 'Alinhar ao centro horizontal', icon: AlignCenterVertical },
@@ -142,7 +175,12 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   const [exporting, setExporting] = useState<ExportResult | null>(null)
   const [message, setMessage] = useState<StatusMessage | null>(null)
   const [tool, setTool] = useState<CreateKind | null>(null)
-  const [confirmRemove, setConfirmRemove] = useState<readonly string[] | null>(null)
+  /** Campo de `table(...)` da ferramenta de inserção de Column. */
+  const [toolField, setToolField] = useState<number | null>(null)
+  const [leftTab, setLeftTab] = useState<LeftTab>('tree')
+  const [pendingCompute, setPendingCompute] = useState<PendingCompute | null>(null)
+  const [computeError, setComputeError] = useState<string | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<{ readonly ids: readonly string[]; readonly warnings: readonly string[] } | null>(null)
   /** Muda ao soltar as setas: teclas mantidas pressionadas formam uma única operação. */
   const [nudgeToken, setNudgeToken] = useState(0)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -158,6 +196,11 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   const selectedId = selection.primary
   const selected = selectedId ? (elementsById.get(selectedId) ?? null) : null
   const placed = useMemo(() => placedOf(selectedElements), [selectedElements])
+  /** Onde o nome do elemento selecionado é citado (expressões conhecidas); `null` sem nome. */
+  const selectedReferences = useMemo(
+    () => (selected?.name ? scanReferences(editor.tree, selected.name, new Set([selected.id])) : null),
+    [selected, editor.tree],
+  )
   /** Ordem de navegação e do Shift + clique: controles por banda, como no desenho. */
   const order = useMemo(() => document.bands.flatMap((band) => band.elementIds), [document])
 
@@ -301,11 +344,27 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     const item = itemsByKey.get(element.id)
     return item ? duplicationProblem(item) : 'coluna da fonte de dados não é um controle'
   })
-  const removeProblem = selectionProblem((element) => {
+  const kindProblem = selectionProblem((element) => {
     const item = itemsByKey.get(element.id)
     return item ? removalProblem(item) : 'coluna da fonte de dados: a definição nunca é removida (RN-03)'
   })
-  const templates = useMemo(() => findTemplates(document.elements), [document])
+  // Referências conhecidas: o que quebraria bloqueia; o que não pôde ser verificado pede confirmação.
+  const impact = useMemo(
+    () => (kindProblem ? null : removalImpact(editor.tree, selection.ids)),
+    [kindProblem, editor.tree, selection.ids],
+  )
+  const removeProblem = kindProblem ?? impact?.blocked ?? null
+  const templates = useMemo(
+    () => Object.fromEntries(CREATABLE.map((def) => [def.kind, pickTemplate(document.elements, def.kind)])) as Record<CreateKind, TemplatePick>,
+    [document],
+  )
+  const fields = useMemo(() => dataFields(document), [document])
+  const fieldProblem = (field: DataField): string | null => {
+    const template = templates.column
+    if (!template.ok) return template.reason
+    return columnCreationProblem(editor.tree, field.index)
+  }
+  const toolFieldName = toolField !== null ? (fields[toolField - 1]?.name ?? `campo ${toolField}`) : null
 
   function selectionProblem(check: (element: LabElement) => string | null): string | null {
     if (selectedElements.length === 0) return 'selecione um ou mais controles'
@@ -355,7 +414,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
       note(`Excluir indisponível: ${removeProblem}`, 'warning')
       return
     }
-    if (selection.ids.length > 1) setConfirmRemove(selection.ids)
+    const warnings = impact?.warnings ?? []
+    if (selection.ids.length > 1 || warnings.length > 0) setConfirmRemove({ ids: selection.ids, warnings })
     else removeSelection(selection.ids)
   }
 
@@ -373,19 +433,56 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     }
   }
 
+  function chooseTool(kind: CreateKind | null, field: number | null = null) {
+    setTool(kind)
+    setToolField(kind === 'column' ? field : null)
+  }
+
   function create(kind: CreateKind, bandId: string, shape: CreateShape) {
-    const template = templates[kind]
-    if (!template?.geometry) return
-    const geometry = shapeGeometry(template.geometry, shape)
+    const pick = templates[kind]
+    if (!pick.ok || !pick.element.geometry) return
+    const template = pick.element
+    const geometry = shapeGeometry(template.geometry!, shape)
+    const label = createDef(kind).label
+    const fieldIndex = kind === 'column' ? toolField : null
+    chooseTool(null)
+    // Compute: a expressão é pedida antes de criar; nada entra no documento sem ela.
+    if (kind === 'compute') {
+      setComputeError(null)
+      setPendingCompute({ templateKey: template.id, band: bandId, geometry })
+      return
+    }
+    if (kind === 'column' && fieldIndex === null) return
     const [key] = editor.peekKeys(1)
-    const outcome = run(`Criar ${CREATE_LABELS[kind]}`, (tree, mint) =>
-      createControl(tree, { templateKey: template.id, band: bandId, geometry, text: kind === 'text' ? 'Texto' : null }, mint()),
+    const historyLabel = kind === 'column' ? `Inserir Column ${fields[fieldIndex! - 1]?.name ?? ''}`.trim() : `Criar ${label}`
+    const outcome = run(historyLabel, (tree, mint) =>
+      createControl(tree, { templateKey: template.id, band: bandId, geometry, text: createDef(kind).initialText, fieldIndex }, mint()),
     )
-    setTool(null)
     if (!outcome.ok) return
     setSelection(single(key))
     setTab('properties')
-    note(`${CREATE_LABELS[kind]} criado a partir de ${elementTitle(template)} (modelo do próprio arquivo)`)
+    note(
+      kind === 'column'
+        ? `Column criada para o campo, a partir de ${elementTitle(template)}; table(...) não mudou`
+        : `${label} criado a partir de ${elementTitle(template)} (modelo do próprio arquivo)`,
+    )
+  }
+
+  function confirmCompute(expression: string) {
+    if (!pendingCompute) return
+    const [key] = editor.peekKeys(1)
+    const spec = pendingCompute
+    const outcome = editor.apply('Criar Compute', (tree, mint) =>
+      createControl(tree, { templateKey: spec.templateKey, band: spec.band, geometry: spec.geometry, text: null, expression }, mint()),
+    )
+    if (!outcome.ok) {
+      setComputeError(`Recusado: ${outcome.error}`)
+      return
+    }
+    setPendingCompute(null)
+    setSelection(single(key))
+    setTab('properties')
+    note('Compute criado; a expressão foi gravada como texto, sem avaliação')
   }
 
   function nudge(event: KeyboardEvent, direction: readonly [number, number]) {
@@ -453,7 +550,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     }
     if (event.key === 'Escape') {
       if (floating) setFloating(null)
-      else if (tool) setTool(null)
+      else if (tool) chooseTool(null)
       else if (selection.ids.length > 1 && selectedId) setSelection(single(selectedId))
       else setSelection(EMPTY_SELECTION)
     }
@@ -469,19 +566,43 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   }
 
   // ── Barra de layout ──────────────────────────────────────────────────────────
-  const createActions: ToolbarAction[] = [
-    { id: 'tool-select', label: 'Selecionar', icon: MousePointer2, unavailable: null, pressed: tool === null, shortcut: 'Esc', onClick: () => setTool(null) },
-    ...(['text', 'line', 'rectangle'] as const).map((kind) => ({
-      id: `tool-${kind}`,
-      label: `Criar ${CREATE_LABELS[kind]}`,
-      icon: { text: Type, line: Minus, rectangle: Square }[kind],
-      unavailable: templates[kind]
-        ? null
-        : `o arquivo não tem um ${CREATE_LABELS[kind]} com posição literal para servir de modelo (modelos vêm de uma DW salva pelo PowerBuilder, doc 04 §5)`,
-      pressed: tool === kind,
-      onClick: () => setTool((current) => (current === kind ? null : kind)),
-    })),
-  ]
+  const selectAction: ToolbarAction = {
+    id: 'tool-select',
+    label: 'Selecionar',
+    icon: MousePointer2,
+    unavailable: null,
+    pressed: tool === null,
+    shortcut: 'Esc',
+    onClick: () => chooseTool(null),
+  }
+  // Paleta por categoria; Column é escolhida pelo campo, no painel de campos.
+  const paletteGroups: ToolbarAction[][] = PALETTE_ORDER.map((group) =>
+    CREATABLE.filter((def) => def.palette === group).map((def) => {
+      const pick = templates[def.kind]
+      if (def.kind === 'column') {
+        return {
+          id: 'tool-column',
+          label: 'Inserir Column',
+          icon: CREATE_ICONS.column,
+          unavailable: fields.length === 0 ? 'o documento não tem campos em table(...)' : pick.ok ? null : pick.reason,
+          pressed: tool === 'column',
+          onClick: () => {
+            setLeftTab('fields')
+            if (!isOpen('tree')) togglePanel('tree')
+            note('Escolha o campo na lista de campos da fonte de dados')
+          },
+        }
+      }
+      return {
+        id: `tool-${def.kind}`,
+        label: `Criar ${def.label}`,
+        icon: CREATE_ICONS[def.kind],
+        unavailable: pick.ok ? null : pick.reason,
+        pressed: tool === def.kind,
+        onClick: () => chooseTool(tool === def.kind ? null : def.kind),
+      }
+    }),
+  )
   const manageActions: ToolbarAction[] = [
     { id: 'duplicate', label: 'Duplicar', icon: CopyPlus, unavailable: duplicateProblem, shortcut: 'Ctrl+D', onClick: duplicateSelection },
     { id: 'remove', label: 'Excluir', icon: Trash2, unavailable: removeProblem, shortcut: 'Delete', onClick: requestRemove },
@@ -551,7 +672,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         }
       />
       <LayoutToolbar
-        groups={[createActions, manageActions, alignActions, distributeActions, equalizeActions]}
+        groups={[[selectAction], ...paletteGroups, manageActions, alignActions, distributeActions, equalizeActions]}
         summary={summary}
         onUnavailable={(action) => note(`${action.label} indisponível: ${action.unavailable}`, 'warning')}
       />
@@ -559,23 +680,57 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
       <div ref={workspaceRef} className="relative flex min-h-0 flex-1">
         {isOpen('tree') && (
           <Panel title="Estrutura" side="left" floating={!canDock.tree} onClose={() => setFloating(null)}>
-            <StructureTree
-              document={document}
-              elementsById={elementsById}
-              selectedIds={selectedIds}
-              selectedId={selectedId}
-              revealToken={revealToken}
-              warned={warned}
-              onSelect={(id, mode) => select(id, 'outside', mode)}
-            />
+            <div role="tablist" aria-label="Painel lateral" className="flex shrink-0 gap-0.5 border-b p-1.5">
+              {(
+                [
+                  { id: 'tree', label: 'Estrutura' },
+                  { id: 'fields', label: `Campos (${fields.length})` },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === item.id}
+                  onClick={() => setLeftTab(item.id)}
+                  className={cn(
+                    'focus-ring rounded px-2 py-1 text-xs font-medium transition-colors coarse:py-2.5',
+                    leftTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {leftTab === 'tree' ? (
+              <StructureTree
+                document={document}
+                elementsById={elementsById}
+                selectedIds={selectedIds}
+                selectedId={selectedId}
+                revealToken={revealToken}
+                warned={warned}
+                onSelect={(id, mode) => select(id, 'outside', mode)}
+              />
+            ) : (
+              <FieldsPanel
+                fields={fields}
+                elementsById={elementsById}
+                insertProblem={fieldProblem}
+                activeIndex={tool === 'column' ? toolField : null}
+                selectedId={selectedId}
+                onInsert={(field) => chooseTool(tool === 'column' && toolField === field.index ? null : 'column', field.index)}
+                onSelect={(id) => select(id, 'outside')}
+                onUnavailable={(field, reason) => note(`Inserir ${field.name ?? 'campo'}: indisponível, ${reason}`, 'warning')}
+              />
+            )}
           </Panel>
         )}
 
         <section aria-label="Visualização do DataWindow" className="flex min-w-0 flex-1 flex-col">
-          {tool && (
+          {tool && templates[tool].ok && (
             <p role="note" className="shrink-0 border-b bg-accent/10 px-3 py-1.5 text-sm text-ink">
-              Criar {CREATE_LABELS[tool]}: clique ou arraste numa banda. O controle copia os atributos de {elementTitle(templates[tool]!)}{' '}
-              (modelo do próprio arquivo). Esc cancela.
+              <ToolNote kind={tool} template={(templates[tool] as Extract<TemplatePick, { ok: true }>).element} fieldName={toolFieldName} />
             </p>
           )}
           {!tool && selected && selectedElements.length === 1 && <Absence element={selected} />}
@@ -655,6 +810,9 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                       onCommit={commitField}
                       onInsert={insertAttr}
                       onRemoveAdded={removeAddedAttr}
+                      references={selectedReferences}
+                      field={selected ? fieldOfColumn(fields, selected) : null}
+                      inherited={selected && editor.isNew(selected.id) ? inheritedToReview(selected) : []}
                     />
                   </>
                 ))}
@@ -688,26 +846,35 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
       <ConfirmDialog
         open={confirmRemove !== null}
         title="Excluir controles"
-        message={`Excluir ${confirmRemove?.length ?? 0} controles do documento de trabalho? Ctrl+Z desfaz; o arquivo original não é alterado.`}
+        message={`Excluir ${confirmRemove?.ids.length === 1 ? 'o controle' : `${confirmRemove?.ids.length ?? 0} controles`} do documento de trabalho? Ctrl+Z desfaz; o arquivo original não é alterado.`}
+        details={confirmRemove?.warnings ?? []}
         confirmLabel="Excluir"
-        onConfirm={() => confirmRemove && removeSelection(confirmRemove)}
+        onConfirm={() => confirmRemove && removeSelection(confirmRemove.ids)}
         onCancel={() => setConfirmRemove(null)}
+      />
+      <ExpressionDialog
+        open={pendingCompute !== null}
+        band={pendingCompute?.band ?? null}
+        error={computeError}
+        onConfirm={confirmCompute}
+        onCancel={() => setPendingCompute(null)}
       />
     </div>
   )
 }
 
-/**
- * Modelo de cada tipo criável: o primeiro controle do tipo com posição literal, de preferência
- * sem valores por expressão (que seriam copiados para o novo controle).
- */
-function findTemplates(elements: readonly LabElement[]): Partial<Record<CreateKind, LabElement>> {
-  const out: Partial<Record<CreateKind, LabElement>> = {}
-  for (const kind of ['text', 'line', 'rectangle'] as const) {
-    const candidates = elements.filter((element) => element.category === 'control' && element.control === kind && element.geometry !== null)
-    out[kind] = candidates.find((element) => !(element.attrs ?? []).some((attr) => attr.reading === 'expression')) ?? candidates[0]
+/** Instrução da ferramenta de criação ativa, sobre o desenho. */
+function ToolNote({ kind, template, fieldName }: { kind: CreateKind; template: LabElement; fieldName: string | null }) {
+  const source = `${elementTitle(template)} (modelo do próprio arquivo)`
+  if (kind === 'column') {
+    return <>Inserir Column {fieldName}: clique ou arraste numa banda. Copia os atributos de {source}, com o id e o nome do campo. Esc cancela.</>
   }
-  return out
+  return (
+    <>
+      Criar {createDef(kind).label}: clique ou arraste numa banda. O controle copia os atributos de {source}
+      {kind === 'compute' ? '; a expressão é pedida em seguida' : ''}. Esc cancela.
+    </>
+  )
 }
 
 /** Geometria do controle novo: o retângulo arrastado, ou o ponto clicado com o tamanho do modelo. */

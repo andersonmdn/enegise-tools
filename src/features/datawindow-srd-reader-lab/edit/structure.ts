@@ -1,9 +1,10 @@
-import { print, type SrdAttr, type SrdItem, type SrdTree } from '@/features/datawindow-editor/syntax'
+import { parse, print, type SrdAttr, type SrdItem, type SrdTree } from '@/features/datawindow-editor/syntax'
 import { treeOffsets } from '../model/source'
 import type { Geometry } from '../model/types'
 import { checkRaw, decodeInteger, encodeInteger, encodeText, isIntegerRaw } from './codecs'
 import { translate } from './layout'
 import { isInsertable } from './properties'
+import { brokenReference } from './references'
 import type { AttrDiff } from './tree-edit'
 
 /**
@@ -42,10 +43,26 @@ export const REMOVABLE_KEYWORDS: readonly string[] = [
 ]
 
 /**
- * Controles que podem ser acrescentados (por duplicação ou criação). Column fica de fora: duas
- * colunas visuais para a mesma definição (`id`) não têm regra comprovada (RN-04).
+ * Controles que podem ser duplicados. Column fica de fora: duas colunas visuais para a mesma
+ * definição (`id`) não têm regra comprovada (DP-09).
  */
-export const ADDABLE_KEYWORDS: readonly string[] = ['text', 'compute', 'line', 'rectangle', 'roundrectangle', 'ellipse']
+export const DUPLICABLE_KEYWORDS: readonly string[] = [
+  'text',
+  'compute',
+  'line',
+  'rectangle',
+  'roundrectangle',
+  'ellipse',
+  'button',
+  'groupbox',
+  'bitmap',
+]
+
+/**
+ * Controles que podem ser acrescentados ao documento: os duplicáveis e, desde a etapa 6, Column
+ * criada para um campo existente de `table(...)` que ainda não tem objeto visual (RN-04).
+ */
+export const ADDABLE_KEYWORDS: readonly string[] = [...DUPLICABLE_KEYWORDS, 'column']
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -199,8 +216,14 @@ export function uniqueName(base: string | null, keyword: string, taken: Set<stri
  * Cópia de um controle com identidade nova. Mantém todos os atributos do modelo, como o
  * PowerBuilder os gravou; troca o nome (se houver) por um nome único, na mesma forma de aspas.
  */
-export function cloneControl(tree: SrdTree, template: SrdItem, key: string, taken: Set<string>): SrdItem {
-  if (!ADDABLE_KEYWORDS.includes(template.keyword.toLowerCase())) {
+export function cloneControl(
+  tree: SrdTree,
+  template: SrdItem,
+  key: string,
+  taken: Set<string>,
+  allowed: readonly string[] = DUPLICABLE_KEYWORDS,
+): SrdItem {
+  if (!allowed.includes(template.keyword.toLowerCase())) {
     throw new StructureError(`${template.keyword} não pode ser copiado: sem regra comprovada para um segundo objeto igual`)
   }
   if (attrRaw(template, 'band') === null) throw new StructureError('o modelo não tem banda')
@@ -266,9 +289,9 @@ export function writeGeometries(tree: SrdTree, changes: ReadonlyMap<string, Geom
 
 /** Por que o controle não pode ser duplicado, ou `null`. */
 export function duplicationProblem(item: SrdItem): string | null {
-  if (!ADDABLE_KEYWORDS.includes(item.keyword.toLowerCase())) {
+  if (!DUPLICABLE_KEYWORDS.includes(item.keyword.toLowerCase())) {
     return item.keyword.toLowerCase() === 'column'
-      ? 'Column não é duplicada: duas colunas visuais para a mesma definição não têm regra comprovada (RN-04)'
+      ? 'Column não é duplicada: duas colunas visuais para o mesmo campo não têm regra comprovada no PowerBuilder (DP-09)'
       : `${item.keyword} não é duplicado nesta etapa`
   }
   if (attrRaw(item, 'band') === null) return `${item.keyword} sem banda`
@@ -301,23 +324,101 @@ export interface NewControl {
   /** Banda de destino, como em `band=`. */
   readonly band: string
   readonly geometry: Geometry
-  /** Texto inicial, para Text. */
+  /** Texto inicial, para tipos com `text` (Text, Button, GroupBox). */
   readonly text: string | null
+  /** Compute: expressão informada pelo usuário, gravada como texto e nunca avaliada. */
+  readonly expression?: string | null
+  /** Column: posição do campo em `table(...)` (valor de `id=`), começando em 1. */
+  readonly fieldIndex?: number | null
+}
+
+/** Definições de coluna de `table(...)`, na ordem do arquivo, divididas pelo próprio parser. */
+export function tableColumnsOf(tree: SrdTree): { readonly name: string | null }[] {
+  const table = tree.items.find((item) => item.keyword.toLowerCase() === 'table')
+  if (!table || table.body.kind !== 'attrs') return []
+  return table.body.attrs
+    .filter((attr) => attr.name.toLowerCase() === 'column')
+    .map((attr) => {
+      try {
+        const parsed = parse(`column${attr.raw}`)
+        const item = parsed.items.length === 1 && parsed.tail === '' ? parsed.items[0] : null
+        return { name: item && item.lead === '' ? nameOf(item) : null }
+      } catch {
+        return { name: null }
+      }
+    })
+}
+
+/** Valor inteiro de `id=` de uma Column; `null` quando falta ou não é inteiro literal. */
+export function columnIdOf(item: SrdItem): number | null {
+  const raw = attrRaw(item, 'id')
+  return raw !== null && isIntegerRaw(raw) ? Number.parseInt(decodeInteger(raw), 10) : null
+}
+
+/**
+ * Por que não se pode criar uma Column para o campo `fieldIndex`, ou `null`. Regras: o campo
+ * existe e tem nome; nenhuma Column do documento já o representa (um segundo objeto para o mesmo
+ * campo depende de DP-09); o nome do campo não está em uso por outro objeto (RN-06).
+ */
+export function columnCreationProblem(tree: SrdTree, fieldIndex: number): string | null {
+  const field = tableColumnsOf(tree)[fieldIndex - 1]
+  if (!field) return 'campo inexistente em table(...)'
+  if (!field.name || !IDENTIFIER.test(field.name)) return 'o campo não tem nome legível em table(...)'
+  if (tree.items.some((item) => item.keyword.toLowerCase() === 'column' && columnIdOf(item) === fieldIndex)) {
+    return 'o campo já tem um objeto visual; um segundo objeto para o mesmo campo não tem regra comprovada no PowerBuilder (DP-09)'
+  }
+  if (usedNames(tree).has(field.name.toLowerCase())) return `o nome ${field.name} já é usado por outro objeto (RN-06)`
+  return null
 }
 
 /**
  * Cria um controle a partir de um modelo do próprio arquivo: mesmos atributos, como o
- * PowerBuilder os gravou, com identidade, nome, banda, posição e (se houver) texto novos. Entra
- * depois do último controle do arquivo, por cima dos demais no desenho.
+ * PowerBuilder os gravou, com identidade, nome, banda, posição e, conforme o tipo, texto,
+ * expressão ou campo novos. Entra depois do último controle do arquivo, por cima dos demais.
+ *
+ * - Column: `id` do campo e `name` igual ao do campo (como o PowerBuilder grava); nunca altera
+ *   `table(...)`.
+ * - Compute: a expressão do modelo é sempre substituída pela informada; vazia é recusada.
  */
 export function createControl(tree: SrdTree, spec: NewControl, key: string): SrdTree {
   const template = tree.items.find((item) => item.key === spec.templateKey)
   if (!template) throw new StructureError('modelo inexistente no documento')
   if (readGeometry(template)?.kind !== spec.geometry.kind) throw new StructureError('geometria incompatível com o modelo')
-  let item = cloneControl(tree, template, key, usedNames(tree))
+  const keyword = template.keyword.toLowerCase()
+  let item = cloneControl(tree, template, key, usedNames(tree), ADDABLE_KEYWORDS)
   const bandRaw = attrRaw(item, 'band')!
   item = writeAttr(item, 'band', bandRaw.startsWith('"') ? `"${spec.band}"` : spec.band)
   item = writeGeometry(item, spec.geometry)
+
+  if (keyword === 'column') {
+    const fieldIndex = spec.fieldIndex ?? null
+    if (fieldIndex === null) throw new StructureError('Column precisa de um campo de table(...)')
+    const problem = columnCreationProblem(tree, fieldIndex)
+    if (problem) throw new StructureError(problem)
+    const fieldName = tableColumnsOf(tree)[fieldIndex - 1].name!
+    const idRaw = attrRaw(item, 'id')
+    const nameRaw = attrRaw(item, 'name')
+    if (idRaw === null || nameRaw === null) throw new StructureError('o modelo de Column não tem id e name')
+    const encoded = encodeInteger(String(fieldIndex), idRaw)
+    if (!encoded.ok) throw new StructureError(`id: ${encoded.error}`)
+    item = writeAttr(item, 'id', encoded.raw)
+    item = writeAttr(item, 'name', nameRaw.startsWith('"') ? `"${fieldName}"` : fieldName)
+  } else if (spec.fieldIndex != null) {
+    throw new StructureError('só Column é ligada a um campo')
+  }
+
+  if (keyword === 'compute') {
+    const expression = spec.expression ?? ''
+    if (expression.trim() === '') throw new StructureError('informe a expressão do Compute')
+    const expressionRaw = attrRaw(item, 'expression')
+    if (expressionRaw === null) throw new StructureError('o modelo de Compute não tem expression')
+    const encoded = encodeText(expression, expressionRaw.startsWith('"') ? expressionRaw : '""')
+    if (!encoded.ok) throw new StructureError(`expression: ${encoded.error}`)
+    item = writeAttr(item, 'expression', encoded.raw)
+  } else if (spec.expression != null) {
+    throw new StructureError('só Compute recebe expressão')
+  }
+
   const textRaw = attrRaw(item, 'text')
   if (spec.text !== null && textRaw !== null) {
     const encoded = encodeText(spec.text, textRaw.startsWith('"') ? textRaw : '""')
@@ -408,11 +509,30 @@ export function compareTrees(original: SrdTree, working: SrdTree): StructureComp
   }
 
   const removedItems: ItemChange[] = []
+  const removed: SrdItem[] = []
   for (const item of original.items) {
     if (kept.has(item.key)) continue
     const problem = removalProblem(item)
     if (problem) return fail(problem)
     removedItems.push({ itemKey: item.key, keyword: item.keyword, name: nameOf(item) })
+    removed.push(item)
+  }
+
+  // Etapa 6: nenhuma referência conhecida pode ficar apontando para um elemento removido.
+  const broken = brokenReference(working, removed)
+  if (broken) return fail(broken)
+
+  // Column nova: aponta para um campo existente, com o nome dele, e é o único objeto visual do campo.
+  const columns = tableColumnsOf(original)
+  for (const added of addedItems) {
+    if (added.keyword.toLowerCase() !== 'column') continue
+    const item = working.items.find((candidate) => candidate.key === added.itemKey)!
+    const id = columnIdOf(item)
+    const field = id === null ? undefined : columns[id - 1]
+    if (!field || !field.name) return fail('Column nova sem campo existente em table(...)')
+    if (added.name?.toLowerCase() !== field.name.toLowerCase()) return fail('Column nova com nome diferente do campo')
+    const sameField = working.items.filter((candidate) => candidate.keyword.toLowerCase() === 'column' && columnIdOf(candidate) === id)
+    if (sameField.length > 1) return fail('mais de um objeto visual para o mesmo campo (DP-09)')
   }
 
   // RN-06: cada controle novo tem nome único no documento.
