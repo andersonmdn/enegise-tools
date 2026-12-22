@@ -1,0 +1,767 @@
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { cn } from '@/lib/utils'
+import { clampDelta, moveAll, placedOf, resizeAll, type Handle, type Placed } from '../edit/layout'
+import { elementTitle } from '../model/labels'
+import type { Geometry, LabBand, LabDocument, LabElement } from '../model/types'
+import { findAttr, integerAttr } from '../model/values'
+import { fromDisplayX, fromDisplayY, toDisplayFontSize, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
+import { bandHeight, isMovable, selectModeOf, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
+import { GUTTER } from './zoom'
+
+/**
+ * Área de desenho no layout do protótipo: régua horizontal, faixa de bandas com régua vertical
+ * e a folha. As medidas do SRD passam pela camada de unidades (`rendering/units.ts`), que as
+ * converte para pixels CSS a 100%; o zoom é uma escala aplicada depois, separada da conversão.
+ * Cores (V-04) e métricas de fonte não são fiéis, e a relação PBU/pixel é a da configuração de
+ * referência (V-03 pendente): o desenho é aproximado.
+ *
+ * Seleção: clique seleciona; Ctrl/Cmd + clique acrescenta ou retira; Shift + clique seleciona o
+ * intervalo na ordem de navegação; arrastar no fundo seleciona por área. Arrastar um controle
+ * selecionado move a seleção inteira; clicar nele sem arrastar seleciona só ele. A **referência**
+ * (foco dos comandos, com as alças) é o último controle acrescentado à seleção.
+ *
+ * Mover e redimensionar com o mouse só mostra uma prévia durante o gesto (Esc cancela); ao
+ * soltar, a nova geometria de todos os selecionados vai para o caminho de edição comum
+ * (`onGeometries`), já convertida para a unidade nativa: tela → sem zoom → unidade do SRD.
+ */
+
+const V_RULER = 18
+const BAND_STRIP = GUTTER - V_RULER
+/** Movimento mínimo, em pixels de tela, para um clique virar arraste. */
+const DRAG_THRESHOLD = 3
+/** Linha fina seria quase impossível de clicar. */
+const MIN_HIT = 6
+/** Cores literais: pertencem ao documento, e a folha é igual nos dois temas. */
+const PAPER = { ink: '#1f2937', faint: '#6b7280', edge: '#9aa4b1', face: '#eef1f4', accent: 'rgb(var(--accent))' }
+
+const HANDLES: readonly { readonly id: Handle; readonly left: number; readonly top: number; readonly cursor: string }[] = [
+  { id: 'nw', left: 0, top: 0, cursor: 'nwse-resize' },
+  { id: 'n', left: 50, top: 0, cursor: 'ns-resize' },
+  { id: 'ne', left: 100, top: 0, cursor: 'nesw-resize' },
+  { id: 'w', left: 0, top: 50, cursor: 'ew-resize' },
+  { id: 'e', left: 100, top: 50, cursor: 'ew-resize' },
+  { id: 'sw', left: 0, top: 100, cursor: 'nesw-resize' },
+  { id: 's', left: 50, top: 100, cursor: 'ns-resize' },
+  { id: 'se', left: 100, top: 100, cursor: 'nwse-resize' },
+]
+
+interface DesignCanvasProps {
+  document: LabDocument
+  elementsById: ReadonlyMap<string, LabElement>
+  /** Largura da folha em pixels CSS a 100% (já convertida). */
+  width: number
+  /** Conversão da unidade do DataWindow para pixels CSS; o zoom não entra nela. */
+  scale: UnitScale
+  zoom: number
+  showGrid: boolean
+  selectedIds: ReadonlySet<string>
+  /** Referência da seleção: recebe as alças e o foco dos comandos de teclado. */
+  primaryId: string | null
+  /** Ferramenta de criação ativa: o clique ou arraste numa banda cria o controle. */
+  tool: CreateKind | null
+  onSelect: (id: string, mode: SelectMode) => void
+  /** Seleção por área: controles desenhados que tocam o retângulo. */
+  onSelectArea: (ids: readonly string[], additive: boolean) => void
+  /** Nova geometria dos controles, em unidades do SRD; uma operação só. */
+  onGeometries: (changes: ReadonlyMap<string, Geometry>, label: string) => void
+  onCreate: (kind: CreateKind, bandId: string, shape: CreateShape) => void
+}
+
+interface Rect {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+type Gesture =
+  | {
+      readonly type: 'move' | 'resize'
+      readonly handle: Handle | null
+      readonly base: readonly Placed[]
+      readonly startX: number
+      readonly startY: number
+      active: boolean
+    }
+  | { readonly type: 'area'; readonly x: number; readonly y: number; readonly additive: boolean; active: boolean }
+  | { readonly type: 'create'; readonly kind: CreateKind; readonly band: number; readonly x: number; readonly y: number; active: boolean }
+
+export function DesignCanvas(props: DesignCanvasProps) {
+  const { document, elementsById, width, scale, zoom, showGrid, selectedIds, primaryId, tool, onSelect, onSelectArea, onGeometries, onCreate } = props
+  const paperRef = useRef<HTMLDivElement>(null)
+  const [preview, setPreview] = useState<ReadonlyMap<string, Geometry> | null>(null)
+  const [band, setBand] = useState<(Rect & { readonly kind: 'area' | 'create' }) | null>(null)
+  const gesture = useRef<Gesture | null>(null)
+  const pointerHandled = useRef(false)
+  const heights = document.bands.map((item) => bandHeight(item, elementsById))
+  const total = heights.reduce((sum, height) => sum + height, 0)
+  const bandHeights = new Map(document.bands.map((item, index) => [item.id, heights[index]]))
+  // Só um controle na ordem do Tab; as setas movem a seleção (ver Workspace).
+  const firstDrawn = document.bands.flatMap((item) => item.elementIds).find((id) => elementsById.get(id)?.geometry)
+  const tabStop = primaryId && elementsById.get(primaryId)?.geometry ? primaryId : (firstDrawn ?? null)
+  const multiple = selectedIds.size > 1
+
+  // Com o teclado já na folha, o foco acompanha a referência.
+  useEffect(() => {
+    const paper = paperRef.current
+    if (!primaryId || !paper?.contains(globalThis.document.activeElement)) return
+    paper.querySelector<HTMLElement>(`[data-element-id="${primaryId}"]`)?.focus({ preventScroll: true })
+  }, [primaryId])
+
+  // Topo de cada banda na folha, em unidades do SRD; convertido só ao desenhar.
+  const tops = heights.map((_, index) => heights.slice(0, index).reduce((sum, height) => sum + height, 0))
+  const sx = (value: number) => toDisplayX(scale, value) * zoom
+  const sy = (value: number) => toDisplayY(scale, value) * zoom
+
+  /** Posição do ponteiro na folha, em pixels de tela. */
+  function local(event: { clientX: number; clientY: number }): [number, number] {
+    const rect = paperRef.current?.getBoundingClientRect()
+    return [event.clientX - (rect?.left ?? 0), event.clientY - (rect?.top ?? 0)]
+  }
+
+  function bandAt(y: number): number {
+    return heights.findIndex((height, index) => y >= sy(tops[index]) && y < sy(tops[index] + height))
+  }
+
+  /** Acompanha o ponteiro até soltar; Esc cancela sem alterar nada. */
+  function track(onMove: (event: PointerEvent) => void, onEnd: (event: PointerEvent, active: boolean) => void) {
+    const cleanup = () => {
+      globalThis.removeEventListener('pointermove', move)
+      globalThis.removeEventListener('pointerup', end)
+      globalThis.removeEventListener('pointercancel', end)
+      globalThis.removeEventListener('keydown', cancel, true)
+    }
+    const move = (event: PointerEvent) => onMove(event)
+    const end = (event: PointerEvent) => {
+      cleanup()
+      const current = gesture.current
+      if (current && event.type !== 'pointercancel') {
+        if (current.active || current.type === 'create') {
+          // O clique que encerra o gesto não deve chegar ao fundo do desenho e desfazer a seleção.
+          const swallow = (click: MouseEvent) => click.stopPropagation()
+          globalThis.addEventListener('click', swallow, { capture: true, once: true })
+          setTimeout(() => globalThis.removeEventListener('click', swallow, { capture: true }), 0)
+        }
+        onEnd(event, current.active)
+      }
+      gesture.current = null
+      setPreview(null)
+      setBand(null)
+    }
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      event.preventDefault()
+      cleanup()
+      gesture.current = null
+      setPreview(null)
+      setBand(null)
+    }
+    globalThis.addEventListener('pointermove', move)
+    globalThis.addEventListener('pointerup', end)
+    globalThis.addEventListener('pointercancel', end)
+    globalThis.addEventListener('keydown', cancel, true)
+  }
+
+  /** Deslocamento total desde o início do gesto, em unidades nativas: o arredondamento não se acumula. */
+  function nativeDelta(current: { startX: number; startY: number }, event: { clientX: number; clientY: number }): [number, number] {
+    return toNativeDelta(scale, zoom, event.clientX - current.startX, event.clientY - current.startY)
+  }
+
+  function transformAll(current: Extract<Gesture, { type: 'move' | 'resize' }>, event: { clientX: number; clientY: number }) {
+    const [dx, dy] = nativeDelta(current, event)
+    if (current.type === 'resize') return resizeAll(current.base, current.handle!, dx, dy)
+    // Limita à banda só durante o gesto, para os controles não sumirem da vista; o painel aceita qualquer inteiro.
+    const [cx, cy] = clampDelta(current.base, dx, dy, bandHeights)
+    return moveAll(current.base, cx, cy)
+  }
+
+  /** `onClickOnly`: chamado se o ponteiro for solto sem arrastar. */
+  function startTransform(event: ReactPointerEvent, element: LabElement, handle: Handle | null, onClickOnly?: () => void) {
+    if (event.button !== 0 || !isMovable(element)) return
+    event.stopPropagation()
+    const ids = selectedIds.has(element.id) ? [...selectedIds] : [element.id]
+    const base = placedOf(ids.map((id) => elementsById.get(id)).filter((item): item is LabElement => !!item && isMovable(item)))
+    if (base.length === 0) return
+    gesture.current = { type: handle ? 'resize' : 'move', handle, base, startX: event.clientX, startY: event.clientY, active: false }
+    track(
+      (moveEvent) => {
+        const current = gesture.current
+        if (!current || current.type === 'area' || current.type === 'create') return
+        if (!current.active && !beyond(moveEvent.clientX - current.startX, moveEvent.clientY - current.startY)) return
+        current.active = true
+        setPreview(transformAll(current, moveEvent))
+      },
+      (endEvent, active) => {
+        const current = gesture.current
+        if (!active) onClickOnly?.()
+        if (!active || !current || current.type === 'area' || current.type === 'create') return
+        const changes = transformAll(current, endEvent)
+        if (changes.size > 0) onGeometries(changes, current.type === 'move' ? 'Mover' : 'Redimensionar')
+      },
+    )
+  }
+
+  function onControlPointerDown(event: ReactPointerEvent, element: LabElement) {
+    // Com uma ferramenta ativa, o clique segue para a folha e cria o controle ali.
+    if (tool || event.button !== 0) return
+    pointerHandled.current = true
+    const mode = selectModeOf(event)
+    if (mode !== 'replace') {
+      event.stopPropagation()
+      onSelect(element.id, mode)
+      return
+    }
+    // Já na seleção múltipla: o arraste move todos; soltar sem arrastar seleciona só este.
+    const inGroup = selectedIds.has(element.id) && selectedIds.size > 1
+    if (!selectedIds.has(element.id)) onSelect(element.id, 'replace')
+    startTransform(event, element, null, inGroup ? () => onSelect(element.id, 'replace') : undefined)
+    event.stopPropagation()
+  }
+
+  function onPaperPointerDown(event: ReactPointerEvent) {
+    if (event.button !== 0) return
+    const [x, y] = local(event)
+    if (tool) {
+      const index = bandAt(y)
+      if (index < 0) return
+      event.stopPropagation()
+      gesture.current = { type: 'create', kind: tool, band: index, x, y, active: false }
+    } else {
+      gesture.current = { type: 'area', x, y, additive: event.ctrlKey || event.metaKey || event.shiftKey, active: false }
+    }
+    const rectOf = (to: [number, number], from: { x: number; y: number }): Rect => ({
+      left: Math.min(from.x, to[0]),
+      top: Math.min(from.y, to[1]),
+      width: Math.abs(to[0] - from.x),
+      height: Math.abs(to[1] - from.y),
+    })
+    track(
+      (moveEvent) => {
+        const current = gesture.current
+        if (!current || (current.type !== 'area' && current.type !== 'create')) return
+        const point = local(moveEvent)
+        if (!current.active && !beyond(point[0] - current.x, point[1] - current.y)) return
+        current.active = true
+        setBand({ ...rectOf(point, current), kind: current.type })
+      },
+      (endEvent, active) => {
+        const current = gesture.current
+        if (!current || (current.type !== 'area' && current.type !== 'create')) return
+        const point = local(endEvent)
+        // Clique sem arraste com a ferramenta também cria, com o tamanho do modelo.
+        if (current.type === 'create') create(current, point, active)
+        else if (active) onSelectArea(hits(rectOf(point, current)), current.additive)
+      },
+    )
+  }
+
+  function create(current: Extract<Gesture, { type: 'create' }>, point: [number, number], dragged: boolean) {
+    const top = sy(tops[current.band])
+    const native = (px: number, py: number): [number, number] => [fromDisplayX(scale, px / zoom), fromDisplayY(scale, (py - top) / zoom)]
+    const [x, y] = native(current.x, current.y)
+    const [x2, y2] = dragged ? native(point[0], point[1]) : [null, null]
+    onCreate(current.kind, document.bands[current.band].id, { x, y, x2, y2 })
+  }
+
+  /** Controles desenhados que tocam o retângulo (pixels de tela na folha). */
+  function hits(area: Rect): string[] {
+    const found: string[] = []
+    document.bands.forEach((item, index) => {
+      for (const id of item.elementIds) {
+        const element = elementsById.get(id)
+        if (!element?.geometry || element.category !== 'control') continue
+        const box = displayBox(element.geometry)
+        const left = sx(box.x)
+        const top = sy(tops[index]) + sy(box.y)
+        const right = left + Math.max(sx(box.width), 1)
+        const bottom = top + Math.max(sy(box.height), 1)
+        if (left <= area.left + area.width && right >= area.left && top <= area.top + area.height && bottom >= area.top) found.push(id)
+      }
+    })
+    return found
+  }
+
+  function onControlClick(event: ReactMouseEvent, element: LabElement) {
+    event.stopPropagation()
+    if (tool) return
+    // Clique sem ponteiro antes (teclado ou leitor de tela): seleciona pelo modificador.
+    if (!pointerHandled.current) onSelect(element.id, selectModeOf(event))
+    pointerHandled.current = false
+  }
+
+  if (document.bands.length === 0) {
+    return <p className="p-4 text-ink-muted">Nenhuma banda declarada: não há área para desenhar.</p>
+  }
+
+  return (
+    <div className="w-max pb-8 pr-4">
+      <div className="sticky top-0 z-20 flex bg-frame">
+        <div
+          aria-hidden
+          className="sticky left-0 z-10 flex h-6 items-center justify-end border-b border-r border-line bg-frame pr-1.5 text-[10px] text-ink-faint"
+          style={{ width: GUTTER }}
+        >
+          {document.units !== null ? `units=${document.units} · ${scale.unitShort}` : 'unid. ?'}
+        </div>
+        <Ruler length={width / scale.pxPerUnitX} pxPerUnit={scale.pxPerUnitX * zoom} />
+      </div>
+
+      <div className="flex">
+        <div className="sticky left-0 z-10 flex shrink-0 bg-frame" style={{ width: GUTTER }}>
+          <div className="min-w-0 flex-1">
+            {document.bands.map((item, index) => (
+              <BandStrip
+                key={item.id}
+                band={item}
+                height={sy(heights[index])}
+                unit={scale.unitShort}
+                selected={item.sourceId !== null && selectedIds.has(item.sourceId)}
+                onSelect={onSelect}
+              />
+            ))}
+          </div>
+          <div aria-hidden className="border-r border-line" style={{ width: V_RULER }}>
+            {document.bands.map((item, index) => (
+              <BandRuler key={item.id} height={heights[index]} pxPerUnit={scale.pxPerUnitY * zoom} />
+            ))}
+          </div>
+        </div>
+
+        <div
+          ref={paperRef}
+          data-testid="design-paper"
+          data-tool={tool ?? undefined}
+          onPointerDown={onPaperPointerDown}
+          className="relative shrink-0 touch-none bg-white shadow-[0_1px_4px_rgb(0_0_0/0.28)]"
+          style={{ width: width * zoom, height: sy(total), colorScheme: 'light', color: PAPER.ink, cursor: tool ? 'crosshair' : undefined }}
+        >
+          {showGrid && (
+            <div
+              data-testid="canvas-grid"
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage: 'radial-gradient(circle, #b9c1cc 0.7px, transparent 1.1px)',
+                backgroundSize: `${gridStep(zoom)}px ${gridStep(zoom)}px`,
+              }}
+            />
+          )}
+          {document.bands.map((item, index) => (
+            <BandArea
+              key={item.id}
+              band={item}
+              top={sy(tops[index])}
+              height={heights[index]}
+              scale={scale}
+              zoom={zoom}
+              elementsById={elementsById}
+              selectedIds={selectedIds}
+              primaryId={primaryId}
+              multiple={multiple}
+              tabStop={tabStop}
+              preview={preview}
+              tool={tool}
+              onPointerDown={onControlPointerDown}
+              onClick={onControlClick}
+              onSelect={onSelect}
+              onResize={(event, element, handle) => startTransform(event, element, handle)}
+            />
+          ))}
+          {band && (
+            <div
+              data-testid={band.kind === 'create' ? 'create-preview' : 'selection-area'}
+              aria-hidden
+              className="pointer-events-none absolute z-[3] border border-dashed border-accent bg-accent/10"
+              style={{ left: band.left, top: band.top, width: band.width, height: band.height }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function beyond(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD
+}
+
+function gridStep(zoom: number): number {
+  return Math.max(8, Math.round(10 * zoom * (zoom < 0.5 ? 4 : zoom < 0.9 ? 2 : 1)))
+}
+
+/** Deslocamento na tela → unidades nativas: primeiro remove o zoom, depois converte o eixo. */
+function toNativeDelta(scale: UnitScale, zoom: number, dx: number, dy: number): [number, number] {
+  return [fromDisplayX(scale, dx / zoom), fromDisplayY(scale, dy / zoom)]
+}
+
+function displayBox(geometry: Geometry): { x: number; y: number; width: number; height: number } {
+  return geometry.kind === 'box'
+    ? geometry
+    : {
+        x: Math.min(geometry.x1, geometry.x2),
+        y: Math.min(geometry.y1, geometry.y2),
+        width: Math.abs(geometry.x2 - geometry.x1),
+        height: Math.abs(geometry.y2 - geometry.y1),
+      }
+}
+
+interface BandAreaProps {
+  band: LabBand
+  top: number
+  /** Em unidades do SRD. */
+  height: number
+  scale: UnitScale
+  zoom: number
+  elementsById: ReadonlyMap<string, LabElement>
+  selectedIds: ReadonlySet<string>
+  primaryId: string | null
+  multiple: boolean
+  tabStop: string | null
+  preview: ReadonlyMap<string, Geometry> | null
+  tool: CreateKind | null
+  onPointerDown: (event: ReactPointerEvent, element: LabElement) => void
+  onClick: (event: ReactMouseEvent, element: LabElement) => void
+  onSelect: (id: string, mode: SelectMode) => void
+  onResize: (event: ReactPointerEvent, element: LabElement, handle: Handle) => void
+}
+
+function BandArea(props: BandAreaProps) {
+  const { band, top, height, scale, zoom, elementsById, selectedIds, primaryId, multiple, tabStop, preview } = props
+  const elements = band.elementIds.map((id) => elementsById.get(id)).filter((e): e is LabElement => !!e && e.geometry !== null)
+  const selected = band.sourceId !== null && selectedIds.has(band.sourceId)
+  const scaledHeight = toDisplayY(scale, height) * zoom
+  const sx = (value: number) => toDisplayX(scale, value) * zoom
+  const sy = (value: number) => toDisplayY(scale, value) * zoom
+  return (
+    <div data-band={band.id} className="absolute inset-x-0 overflow-hidden" style={{ top, height: scaledHeight }}>
+      <div
+        aria-hidden
+        className={cn('pointer-events-none absolute inset-0', selected && 'bg-accent/[0.07]')}
+        style={{
+          boxShadow: selected ? `inset 0 0 0 2px ${PAPER.accent}` : undefined,
+          borderBottom: selected ? undefined : `1px dashed ${band.id.includes('.') ? '#9b8bb4' : '#7f8a98'}`,
+        }}
+      />
+      <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width="100%" height={scaledHeight}>
+        {elements.map((element) => {
+          const geometry = preview?.get(element.id) ?? element.geometry!
+          if (geometry.kind !== 'line') return null
+          const isSelected = selectedIds.has(element.id)
+          const stroke = strokeWidth(element, scale, zoom)
+          return (
+            <line
+              key={element.id}
+              x1={sx(geometry.x1)}
+              y1={sy(geometry.y1)}
+              x2={sx(geometry.x2)}
+              y2={sy(geometry.y2)}
+              stroke={isSelected ? PAPER.accent : PAPER.ink}
+              strokeWidth={isSelected ? Math.max(stroke, 2) : stroke}
+            />
+          )
+        })}
+      </svg>
+      {elements.map((element) => (
+        <ControlView
+          key={element.id}
+          element={element}
+          geometry={preview?.get(element.id) ?? element.geometry!}
+          scale={scale}
+          zoom={zoom}
+          selected={selectedIds.has(element.id)}
+          primary={element.id === primaryId}
+          multiple={multiple}
+          tabbable={element.id === tabStop}
+          tool={props.tool}
+          onPointerDown={props.onPointerDown}
+          onClick={props.onClick}
+          onSelect={props.onSelect}
+          onResize={props.onResize}
+        />
+      ))}
+    </div>
+  )
+}
+
+interface ControlViewProps {
+  element: LabElement
+  geometry: Geometry
+  scale: UnitScale
+  zoom: number
+  selected: boolean
+  /** Referência da seleção (foco dos comandos). */
+  primary: boolean
+  multiple: boolean
+  tabbable: boolean
+  tool: CreateKind | null
+  onPointerDown: (event: ReactPointerEvent, element: LabElement) => void
+  onClick: (event: ReactMouseEvent, element: LabElement) => void
+  onSelect: (id: string, mode: SelectMode) => void
+  onResize: (event: ReactPointerEvent, element: LabElement, handle: Handle) => void
+}
+
+function ControlView({ element, geometry, scale, zoom, selected, primary, multiple, tabbable, tool, onPointerDown, onClick, onSelect, onResize }: ControlViewProps) {
+  const box = displayBox(geometry)
+  const unrepresented = element.category === 'unrepresented'
+  const movable = isMovable(element)
+  const hiddenAtRuntime = findAttr(element.attrs, 'visible')?.value === '0'
+  const label = unrepresented ? `${elementTitle(element)} (não representado)` : elementTitle(element)
+  const w = Math.max(toDisplayX(scale, box.width) * zoom, 1)
+  const h = Math.max(toDisplayY(scale, box.height) * zoom, 1)
+  const font = toDisplayFontSize(scale, integerAttr(element.attrs, 'font.height'))
+  const padX = Math.max(0, (MIN_HIT - w) / 2)
+  const padY = Math.max(0, (MIN_HIT - h) / 2)
+  // Em seleção múltipla, só a referência tem alças; os demais ficam com o contorno tracejado.
+  const showHandles = selected && primary && movable && geometry.kind === 'box'
+
+  return (
+    <div
+      role="button"
+      tabIndex={tabbable ? 0 : -1}
+      aria-label={label}
+      aria-pressed={selected}
+      aria-current={primary && multiple ? 'true' : undefined}
+      data-element-id={element.id}
+      data-primary={primary && selected ? 'true' : undefined}
+      data-font-source={hasText(element) ? font.source : undefined}
+      title={primary && multiple ? `${label} (referência da seleção)` : label}
+      onClick={(event) => onClick(event, element)}
+      onPointerDown={(event) => onPointerDown(event, element)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onSelect(element.id, selectModeOf(event))
+        }
+      }}
+      className={cn(
+        'group absolute flex select-none overflow-visible whitespace-nowrap leading-tight outline-none',
+        tool ? 'cursor-crosshair' : movable ? 'cursor-move' : 'cursor-default',
+        hiddenAtRuntime && 'opacity-50',
+        selected && 'z-[1]',
+      )}
+      style={{ left: toDisplayX(scale, box.x) * zoom - padX, top: toDisplayY(scale, box.y) * zoom - padY, width: w + padX * 2, height: h + padY * 2, padding: `${padY}px ${padX}px` }}
+    >
+      <span className="relative flex h-full w-full overflow-hidden" style={shapeStyle(element, font.px * zoom, strokeWidth(element, scale, zoom))}>
+        <ControlContent element={element} />
+      </span>
+      <span
+        aria-hidden
+        className={cn(
+          'pointer-events-none absolute inset-0',
+          selected && multiple && !primary
+            ? 'bg-accent/10 outline-dashed outline-1 outline-offset-1 outline-[rgb(var(--accent))]'
+            : selected
+              ? multiple
+                ? 'bg-accent/15 [box-shadow:0_0_0_2px_rgb(var(--accent)),0_0_0_3px_#fff]'
+                : 'bg-accent/10 [box-shadow:0_0_0_1.5px_rgb(var(--accent)),0_0_0_2.5px_#fff]'
+              : 'group-hover:[box-shadow:0_0_0_1px_rgb(var(--accent)),0_0_0_2px_#fff]',
+          'group-focus-visible:[box-shadow:0_0_0_2px_#fff,0_0_0_4px_rgb(var(--accent))]',
+        )}
+      />
+      {showHandles &&
+        HANDLES.map((handle) => (
+          <span
+            key={handle.id}
+            data-testid="selection-handle"
+            data-handle={handle.id}
+            aria-hidden
+            onPointerDown={(event) => onResize(event, element, handle.id)}
+            className={cn('absolute z-[2] size-[7px] border border-accent', multiple ? 'bg-accent' : 'bg-white')}
+            style={{ left: `${handle.left}%`, top: `${handle.top}%`, transform: 'translate(-50%, -50%)', cursor: handle.cursor }}
+          />
+        ))}
+    </div>
+  )
+}
+
+/**
+ * Espessura do traço na tela: `pen.width` convertido e com zoom. Sem valor literal, 1 pixel de
+ * tela. Nunca abaixo de 1 pixel de tela, para o traço não sumir.
+ */
+function strokeWidth(element: LabElement, scale: UnitScale, zoom: number): number {
+  const pen = integerAttr(element.attrs, 'pen.width')
+  if (pen.status !== 'ok' || pen.value <= 0) return 1
+  return Math.max(1, toDisplayStroke(scale, pen.value) * zoom)
+}
+
+/**
+ * Aparência aproximada por tipo. Fonte: tamanho convertido de `font.height` (`fontPx`, já com
+ * zoom), nome, peso numérico, itálico, sublinhado e tachado. `font.escapement`, `font.pitch`,
+ * `font.family` e `font.charset` não são aplicados. A fonte do navegador pode ter métricas
+ * diferentes das do Windows: o tamanho é fiel à unidade, não ao desenho de cada letra.
+ */
+function shapeStyle(element: LabElement, fontPx: number, stroke: number): CSSProperties {
+  const face = findAttr(element.attrs, 'font.face')
+  const weight = integerAttr(element.attrs, 'font.weight')
+  const flag = (name: string) => integerAttr(element.attrs, name).status === 'ok' && findAttr(element.attrs, name)?.value !== '0'
+  const decorations = [flag('font.underline') && 'underline', flag('font.strikethrough') && 'line-through'].filter(Boolean)
+  const font: CSSProperties = {
+    fontSize: fontPx,
+    fontFamily: face && face.reading === 'text' ? `"${face.value.replace(/["\\;]/g, '')}", Arial, sans-serif` : undefined,
+    fontWeight: weight.status === 'ok' && weight.value >= 1 && weight.value <= 1000 ? weight.value : undefined,
+    fontStyle: flag('font.italic') ? 'italic' : undefined,
+    textDecorationLine: decorations.length > 0 ? decorations.join(' ') : undefined,
+    alignItems: 'center',
+  }
+  const edge = `1px solid ${PAPER.edge}`
+  const pen = `${stroke}px solid ${PAPER.ink}`
+  if (element.category === 'unrepresented') {
+    return { ...font, justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
+  }
+  switch (element.control) {
+    case 'column':
+      return { ...font, border: edge, background: PAPER.face, paddingInline: 2 }
+    case 'compute':
+      return { ...font, border: `1px dashed ${PAPER.edge}`, paddingInline: 2, fontFamily: font.fontFamily ?? 'ui-monospace, monospace' }
+    case 'rectangle':
+      return { border: pen }
+    case 'roundrectangle':
+      return { border: pen, borderRadius: 6 }
+    case 'ellipse':
+      return { border: pen, borderRadius: '50%' }
+    case 'bitmap':
+      return { ...font, justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint }
+    case 'button':
+      return { ...font, justifyContent: 'center', border: edge, borderRadius: 3, background: PAPER.face }
+    case 'groupbox':
+      return { ...font, alignItems: 'flex-start', border: `1px solid ${PAPER.edge}`, borderRadius: 3, paddingInline: 4 }
+    case 'text':
+      return { ...font, paddingInline: 2 }
+    default:
+      return font
+  }
+}
+
+/** Formas geométricas não mostram texto: o tamanho da fonte não se aplica a elas. */
+function hasText(element: LabElement): boolean {
+  return !['line', 'rectangle', 'roundrectangle', 'ellipse'].includes(element.control ?? '')
+}
+
+function ControlContent({ element }: { element: LabElement }) {
+  if (element.category === 'unrepresented') return <span className="truncate px-1">{element.keyword}</span>
+  switch (element.control) {
+    case 'line':
+    case 'rectangle':
+    case 'roundrectangle':
+    case 'ellipse':
+      return null
+    case 'bitmap':
+      return <span className="truncate px-1">imagem{element.caption ? `: ${element.caption}` : ''}</span>
+    case 'compute':
+      return <span className="truncate">{element.caption ? `=${element.caption}` : '=?'}</span>
+    default:
+      return <span className="truncate">{element.caption ?? element.name ?? ''}</span>
+  }
+}
+
+interface BandStripProps {
+  band: LabBand
+  /** Altura na tela, já convertida e com zoom. */
+  height: number
+  /** Abreviação da unidade do DataWindow, para a dica. */
+  unit: string
+  selected: boolean
+  onSelect: (id: string, mode: SelectMode) => void
+}
+
+function BandStrip({ band, height, unit, selected, onSelect }: BandStripProps) {
+  const group = band.id.includes('.')
+  return (
+    <button
+      type="button"
+      data-element-id={band.sourceId ?? undefined}
+      title={`${band.label} · ${band.height !== null ? `altura ${band.height} ${unit}` : 'altura não informada'}`}
+      aria-label={`Banda ${band.label}`}
+      aria-pressed={selected}
+      disabled={band.sourceId === null}
+      onClick={(event) => {
+        event.stopPropagation()
+        if (band.sourceId) onSelect(band.sourceId, selectModeOf(event))
+      }}
+      className={cn(
+        'focus-ring-inset relative flex w-full cursor-default items-end overflow-hidden border-b border-line-strong pb-1 pl-2.5 pr-1.5 text-left text-[11px] leading-none transition-colors',
+        selected ? 'bg-accent/15 font-medium text-ink' : 'bg-raised text-ink-muted hover:text-ink',
+      )}
+      style={{ height, width: BAND_STRIP }}
+    >
+      <span
+        aria-hidden
+        className={cn('absolute inset-y-0 left-0 w-[3px]', selected ? 'bg-accent' : group ? 'bg-[#9b8bb4]' : 'bg-line-strong')}
+      />
+      {height >= 12 && (
+        <span className="flex min-w-0 items-center gap-1">
+          <span aria-hidden className="text-[9px] text-ink-faint">▲</span>
+          <span className="truncate">{band.label}</span>
+        </span>
+      )}
+    </button>
+  )
+}
+
+/**
+ * Recomeça em 0 em cada banda, como o Y dos controles. Marcas em unidades do SRD; `pxPerUnit` é
+ * pixels de tela por unidade (conversão do eixo vezes zoom).
+ */
+function BandRuler({ height, pxPerUnit }: { height: number; pxPerUnit: number }) {
+  const minor = tickStep(pxPerUnit)
+  const label = minor * 5
+  const ticks = Array.from({ length: Math.floor(height / minor) + 1 }, (_, index) => index * minor)
+  return (
+    <svg data-testid="band-ruler" width={V_RULER} height={height * pxPerUnit} className="block border-b border-line-strong">
+      {ticks.map((tick) => {
+        const y = Math.round(tick * pxPerUnit) + 0.5
+        const size = tick % label === 0 ? 6 : 3
+        return (
+          <g key={tick}>
+            <line x1={V_RULER - size} x2={V_RULER} y1={y} y2={y} className="stroke-line-strong" />
+            {tick > 0 && tick % label === 0 && (height - tick) * pxPerUnit > 8 && (
+              <text
+                x={V_RULER - 8}
+                y={y}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                transform={`rotate(-90 ${V_RULER - 8} ${y})`}
+                className="fill-ink-faint text-[9px] tabular-nums"
+              >
+                {tick}
+              </text>
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** Marcas a cada ~10 px de tela, em números redondos de unidades do SRD. */
+function tickStep(pxPerUnit: number): number {
+  const target = 10 / pxPerUnit
+  for (const step of [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]) if (step >= target) return step
+  return 2000
+}
+
+/** `length` em unidades do SRD; `pxPerUnit` em pixels de tela por unidade. */
+function Ruler({ length, pxPerUnit }: { length: number; pxPerUnit: number }) {
+  const minor = tickStep(pxPerUnit)
+  const label = minor * 10
+  const ticks = Array.from({ length: Math.floor(length / minor) + 1 }, (_, index) => index * minor)
+  return (
+    <svg aria-hidden width={length * pxPerUnit} height={24} className="block shrink-0 overflow-visible border-b border-line">
+      {ticks.map((tick) => {
+        const x = Math.round(tick * pxPerUnit) + 0.5
+        const size = tick % label === 0 ? 8 : tick % (minor * 5) === 0 ? 6 : 3
+        return (
+          <g key={tick}>
+            <line x1={x} x2={x} y1={24 - size} y2={24} className="stroke-line-strong" />
+            {tick % label === 0 && (
+              <text x={x} y={12} textAnchor={tick === 0 ? 'start' : 'middle'} className="fill-ink-faint text-[10px] tabular-nums">
+                {tick}
+              </text>
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}

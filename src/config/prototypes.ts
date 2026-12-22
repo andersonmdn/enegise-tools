@@ -16,3 +16,12 @@ export const SRD_LOCAL_VALIDATOR = {
   name: 'Validador Local de SRD',
   path: '/prototypes/srd-local-check',
 }
+
+/**
+ * Laboratório experimental de leitura e edição de arquivos SRD, acessível só pelo endereço. O arquivo é
+ * lido e interpretado na memória da aba; a página em si é publicada no GitHub Pages.
+ */
+export const SRD_READER_LAB = {
+  name: 'Editor de SRD (laboratório)',
+  path: '/prototypes/srd-reader-lab',
+}

@@ -63,4 +63,16 @@ describe('App shell', () => {
     await userEvent.type(screen.getByRole('combobox'), 'SRD')
     expect(within(screen.getByRole('dialog')).queryByRole('option', { name: /SRD/ })).toBeNull()
   })
+
+  it('opens the SRD reader lab only by its address, outside the menu and the search', async () => {
+    window.location.hash = '#/prototypes/srd-reader-lab'
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Editor de SRD' })).toBeInTheDocument()
+    expect(screen.getByText('Editor de SRD (laboratório)')).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation')).queryByText(/SRD/)).toBeNull()
+
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(screen.getByRole('combobox'), 'SRD')
+    expect(within(screen.getByRole('dialog')).queryByRole('option', { name: /SRD/ })).toBeNull()
+  })
 })
