@@ -153,7 +153,7 @@ export interface LabDiagnostic {
 export interface LabDocument {
   readonly elements: readonly LabElement[]
   readonly bands: readonly LabBand[]
-  /** Valor de `datawindow(units=...)`, sem conversão. */
+  /** Valor de `datawindow(units=...)`, como está; a conversão para a tela fica em `rendering/units.ts`. */
   readonly units: string | null
   /** Maior extensão horizontal dos controles desenhados. Não vem do SRD. */
   readonly contentWidth: number

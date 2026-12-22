@@ -120,15 +120,17 @@ describe('Zoom e redimensionamento', () => {
   })
 
   it('documento maior: várias bandas e muitos controles cabem na largura', async () => {
-    const lines = ['release 22;', 'datawindow(units=0 )', 'header(height=40 )', 'detail(height=600 )', 'summary(height=20 )', 'footer(height=20 )']
+    // units=0: 8000 PBU de largura = 1750 px CSS a 100% (7/32 px por PBU na referência).
+    const lines = ['release 22;', 'datawindow(units=0 )', 'header(height=160 )', 'detail(height=2400 )', 'summary(height=80 )', 'footer(height=80 )']
     for (let i = 0; i < 300; i++) {
-      lines.push(`text(band=detail text="r${i}" x="${(i % 10) * 200}" y="${Math.floor(i / 10) * 20}" height="16" width="200" name=t_${i} )`)
+      lines.push(`text(band=detail text="r${i}" x="${(i % 10) * 800}" y="${Math.floor(i / 10) * 80}" height="64" width="800" name=t_${i} )`)
     }
     await open(lines.join('\n'))
-    resizeViewport(1000 + BORDER)
+    resizeViewport(875 + BORDER)
     expect(zoom()).toBe('50%')
     expect(canvas().getAllByRole('button', { name: /^Texto t_/ })).toHaveLength(300)
-    expect(canvas().getByRole('button', { name: 'Texto t_299' })).toHaveStyle({ left: '900px', width: '100px' })
+    // x 7200 PBU = 1575 px; largura 800 PBU = 175 px; altura 64 PBU = 16 px; tudo a 50%.
+    expect(canvas().getByRole('button', { name: 'Texto t_299' })).toHaveStyle({ left: '787.5px', width: '87.5px', height: '8px' })
   })
 })
 

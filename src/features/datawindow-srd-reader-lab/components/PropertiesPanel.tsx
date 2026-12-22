@@ -1,10 +1,10 @@
 import { AlertTriangle, ChevronRight, Info, OctagonX } from 'lucide-react'
-import { fieldsOf, GROUP_LABELS, GROUP_ORDER, supportOf, type FieldModel } from '../edit/properties'
+import { absentFieldsOf, fieldsOf, GROUP_LABELS, GROUP_ORDER, supportOf, type FieldModel } from '../edit/properties'
 import { CATEGORY_LABELS, elementTitle, kindLabel, READING_LABELS, usedAttributes } from '../model/labels'
 import type { LabAttr, LabDiagnostic, LabElement, SourceSpan } from '../model/types'
 import { hasHexMarker, integerAttr, splitExpression } from '../model/values'
 import type { CommitResult } from '../use-editor'
-import { PropertyField } from './PropertyFields'
+import { AbsentField, PropertyField } from './PropertyFields'
 
 interface PropertiesPanelProps {
   element: LabElement | null
@@ -14,10 +14,18 @@ interface PropertiesPanelProps {
   onSelect: (id: string) => void
   /** Mostra o atributo (posição em `attrs`) na origem. */
   onFocusAttr: (index: number) => void
-  /** Valor do atributo no arquivo importado. */
+  /** Valor do atributo no arquivo importado; `null` se não existia. */
   originalRaw: (attrIndex: number) => string | null
+  /** Elemento acrescentado nesta sessão (duplicado ou criado): nenhum atributo dele é "incluído". */
+  isNew: boolean
   newline: string | null
+  /** Unidade nativa do DataWindow: os valores de posição e tamanho são mostrados e gravados nela. */
+  unitLabel: string
   onCommit: (field: FieldModel, raw: string) => CommitResult
+  /** Inclui um atributo ausente do catálogo, com o valor no formato do SRD. */
+  onInsert: (name: string, raw: string) => CommitResult
+  /** Retira um atributo incluído nesta sessão. */
+  onRemoveAdded: (name: string) => void
 }
 
 /** Conteúdo bruto muito longo, como `data(...)`, é cortado na tela; o arquivo não é alterado. */
@@ -36,8 +44,12 @@ export function PropertiesPanel({
   onSelect,
   onFocusAttr,
   originalRaw,
+  isNew,
   newline,
+  unitLabel,
   onCommit,
+  onInsert,
+  onRemoveAdded,
 }: PropertiesPanelProps) {
   if (!element) {
     return <p className="p-4 text-ink-muted">Selecione um elemento na estrutura ou na visualização.</p>
@@ -47,6 +59,7 @@ export function PropertiesPanel({
   const hasGeometry = element.category === 'control' || element.category === 'unrepresented'
   const support = supportOf(element)
   const fields = fieldsOf(element)
+  const absent = absentFieldsOf(element)
 
   return (
     <div className="pb-4">
@@ -57,6 +70,9 @@ export function PropertiesPanel({
           <p role="note" className="mt-1 text-xs text-ink-muted">
             Somente leitura: {support.reason}.
           </p>
+        )}
+        {isNew && (
+          <p className="mt-1 text-xs text-success">Acrescentado nesta sessão: identidade e nome próprios, atributos copiados do modelo.</p>
         )}
       </div>
 
@@ -73,6 +89,8 @@ export function PropertiesPanel({
             key={`${element.id}:${field.attrIndex}:${field.editor.kind}`}
             field={field}
             originalRaw={originalRaw(field.attrIndex)}
+            added={!isNew && element.category !== 'table-column' && originalRaw(field.attrIndex) === null}
+            onRemoveAdded={() => onRemoveAdded(field.name)}
             newline={newline}
             onCommit={onCommit}
             onRevert={onCommit}
@@ -84,9 +102,25 @@ export function PropertiesPanel({
           <Section key={group} title={GROUP_LABELS[group]} open={group !== 'readonly' || !support.editable}>
             {compact ? <div className="grid grid-cols-2 gap-x-3 px-3">{items}</div> : items}
             {shared && <p className="px-3 pt-0.5 text-[11px] text-ink-faint">{shared}</p>}
+            {group === 'geometry' && (
+              <p data-testid="native-unit" className="px-3 pt-0.5 text-[11px] text-ink-faint">
+                Unidade: {unitLabel}
+              </p>
+            )}
           </Section>
         )
       })}
+
+      {absent.length > 0 && (
+        <Section title={`Propriedades ausentes no SRD (${absent.length})`} open={false}>
+          <p className="px-3 pb-1 text-[11px] text-ink-faint">
+            Não existem neste controle. Informar um valor inclui o atributo ao fim da instrução, entre aspas; Ctrl+Z desfaz.
+          </p>
+          {absent.map((entry) => (
+            <AbsentField key={`${element.id}:absent:${entry.name}`} entry={entry} onInsert={onInsert} />
+          ))}
+        </Section>
+      )}
 
       <Section title="Informações" open={false}>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 px-4">

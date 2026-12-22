@@ -12,6 +12,7 @@ import type {
 } from './types'
 import { itemOffsets, LineIndex, treeOffsets, type ItemOffsets } from './source'
 import { findAttr, hasHexMarker, integerAttr, readAttr, textAttr, type IntegerRead } from './values'
+import { FALLBACK_FONT_POINTS, resolveUnits } from '../rendering/units'
 
 /** Diagnóstico antes de receber a identidade, dada pela ordem final. */
 type Pending = Omit<LabDiagnostic, 'id'>
@@ -417,6 +418,14 @@ function describeElements(elements: readonly LabElement[], diagnostics: Pending[
         elementId: element.id,
         line: element.line,
       })
+    } else if (element.category === 'control' && integerAttr(element.attrs, 'font.height').status === 'not-integer') {
+      diagnostics.push({
+        category: 'visual-limit',
+        severity: 'info',
+        message: `font.height não é inteiro literal (expressão não avaliada): o texto é desenhado com ${FALLBACK_FONT_POINTS} pt, tamanho de reserva do laboratório`,
+        elementId: element.id,
+        line: element.line,
+      })
     } else if (element.category === 'other') {
       diagnostics.push({
         category: 'lab-limit',
@@ -443,11 +452,7 @@ function addGeneralLimits(
   if (!documentElement) general('warning', 'Instrução datawindow(...) não encontrada: unidades e opções gerais desconhecidas')
   if (bands.length === 0) general('warning', 'Nenhuma banda declarada: não há área de desenho')
 
-  general(
-    'info',
-    `Coordenadas desenhadas como estão no SRD${units !== null ? ` (units=${units})` : ''}, sem conversão de unidades (V-03 pendente)`,
-    documentElement?.id ?? null,
-  )
+  general(unitsSeverity(units), unitsMessage(units), documentElement?.id ?? null)
   general('info', 'Cores, fontes e bordas não são reproduzidas (V-04 pendente); o desenho não comprova fidelidade ao PowerBuilder')
   general('info', 'Expressões não são avaliadas e imagens não são carregadas: aparecem como texto')
   if (hasHexMarker(printed)) {
@@ -471,6 +476,28 @@ function addGeneralLimits(
   if (elements.some((element) => element.category === 'control' && findAttr(element.attrs, 'visible')?.value === '0')) {
     general('info', 'Controles com visible="0" aparecem esmaecidos: ficam ocultos na execução')
   }
+}
+
+/** A conversão em si fica em `rendering/units.ts`; aqui só se informa como ela se aplica. */
+function unitsMessage(units: string | null): string {
+  const resolution = resolveUnits(units)
+  if (resolution.status === 'missing') {
+    return 'datawindow(...) sem units: coordenadas desenhadas como pixels, sem conversão de unidades'
+  }
+  if (resolution.status === 'unknown') {
+    return `units=${units} fora dos valores documentados (0 a 3): coordenadas desenhadas como pixels, sem conversão`
+  }
+  const basis =
+    resolution.kind === 'pbu'
+      ? 'relação PBU/pixel da configuração de referência (Windows 96 DPI), não comprovada no PowerBuilder'
+      : resolution.kind === 'display-pixels'
+        ? 'pixels de tela tomados a 96 DPI (configuração de referência)'
+        : 'polegada lógica = 96 pixels CSS'
+  return `Coordenadas e font.height convertidas de units=${units} para a tela: ${basis}. Valores gravados continuam nativos (V-03 pendente)`
+}
+
+function unitsSeverity(units: string | null): Pending['severity'] {
+  return resolveUnits(units).status === 'declared' ? 'info' : 'warning'
 }
 
 function contentWidth(elements: readonly LabElement[]): number {

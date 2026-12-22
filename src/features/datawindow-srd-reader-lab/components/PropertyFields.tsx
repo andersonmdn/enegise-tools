@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Lock, RotateCcw } from 'lucide-react'
+import { Lock, Plus, RotateCcw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   decodeConditional,
@@ -13,7 +13,7 @@ import {
   encodeText,
   type CodecResult,
 } from '../edit/codecs'
-import type { FieldModel } from '../edit/properties'
+import type { CatalogEntry, FieldModel } from '../edit/properties'
 import type { CommitResult } from '../use-editor'
 
 /**
@@ -29,6 +29,9 @@ interface FieldProps {
   field: FieldModel
   /** Valor no arquivo importado; `null` quando igual ao atual não importa. */
   originalRaw: string | null
+  /** Atributo incluído nesta sessão (não existia no arquivo). */
+  added?: boolean
+  onRemoveAdded?: () => void
   /** Quebra de linha do documento, para o valor bruto; `null` sem quebra única. */
   newline: string | null
   onCommit: (field: FieldModel, raw: string) => CommitResult
@@ -55,6 +58,11 @@ export function PropertyField(props: FieldProps) {
           {changed && (
             <span className="ml-1 inline-block size-1.5 rounded-full bg-warning align-middle" title="Alterado" aria-label="(alterado)" />
           )}
+          {props.added && (
+            <span className="ml-1 rounded bg-success/15 px-1 text-[10px] font-medium text-success" title="Incluído nesta sessão">
+              incluído
+            </span>
+          )}
         </span>
         <div className="min-w-0 flex-1">
           {editor.kind === 'readonly' ? (
@@ -65,6 +73,17 @@ export function PropertyField(props: FieldProps) {
             <ConditionalEditor {...props} />
           ) : (
             <TextEditor {...props} />
+          )}
+          {props.added && props.onRemoveAdded && (
+            <button
+              type="button"
+              onClick={props.onRemoveAdded}
+              className="focus-ring mt-0.5 inline-flex items-center gap-1 rounded text-[11px] text-ink-faint hover:text-ink"
+              aria-label={`${field.label}: retirar atributo incluído`}
+            >
+              <X aria-hidden className="size-3" />
+              Retirar
+            </button>
           )}
           {changed && editor.kind !== 'readonly' && (
             <button
@@ -295,6 +314,89 @@ function ConditionalEditor({ field, onCommit }: FieldProps) {
           {error}
         </span>
       )}
+    </div>
+  )
+}
+
+/**
+ * Atributo do catálogo ausente no controle. Nada é gravado até o usuário escolher um valor:
+ * nenhum valor padrão é presumido.
+ */
+export function AbsentField({ entry, onInsert }: { entry: CatalogEntry; onInsert: (name: string, raw: string) => CommitResult }) {
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const errorId = useId()
+
+  function insert(encoded: CodecResult) {
+    const result: CommitResult = encoded.ok ? onInsert(entry.name, encoded.raw) : { ok: false, error: encoded.error }
+    setError(result.ok ? null : result.error)
+    if (result.ok) setDraft('')
+  }
+
+  function confirm(value: string) {
+    if (value.trim() === '') return
+    insert(entry.editor === 'integer' ? encodeInteger(value, '""') : encodeText(value, '""'))
+  }
+
+  return (
+    <div className="px-3 py-1" data-absent-property={entry.name}>
+      <div className="flex items-start gap-2">
+        <span className={LABEL} title={entry.name}>
+          {entry.label}
+        </span>
+        <div className="min-w-0 flex-1">
+          {entry.editor === 'switch' ? (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {(['1', '0'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => insert(encodeSwitch(value === '1', '""'))}
+                  className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-dashed border-line-strong px-1.5 text-[11px] text-ink-muted hover:border-accent hover:text-ink coarse:h-10"
+                  aria-label={`Incluir ${entry.label} = ${value === '1' ? 'Sim' : 'Não'}`}
+                >
+                  <Plus aria-hidden className="size-3" />
+                  {value === '1' ? 'Sim' : 'Não'}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <input
+              aria-label={`Incluir ${entry.label}`}
+              aria-invalid={error !== null}
+              aria-describedby={error ? errorId : undefined}
+              value={draft}
+              placeholder="ausente no SRD"
+              spellCheck={false}
+              inputMode={entry.editor === 'integer' ? 'numeric' : undefined}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={(event) => confirm(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  confirm(event.currentTarget.value)
+                }
+                if (event.key === 'Escape') {
+                  event.stopPropagation()
+                  setDraft('')
+                  setError(null)
+                }
+              }}
+              className={cn(INPUT, 'border-dashed placeholder:text-ink-faint')}
+            />
+          )}
+          <span className="block text-[11px] text-ink-faint">
+            <code className="code-text">{entry.name}</code>
+            {entry.hint ? ` · ${entry.hint}` : ''}
+          </span>
+          {entry.restriction && <span className="block text-[11px] text-warning">{entry.restriction}</span>}
+          {error && (
+            <span id={errorId} role="alert" className="block text-[11px] text-danger">
+              {error}
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

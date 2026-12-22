@@ -1,7 +1,8 @@
 import { parse, print, type SrdTree } from '@/features/datawindow-editor/syntax'
 import { adaptTree } from '../model/adapt'
 import { countLineEndings, decodeSrdBytes, type LineEndings, type SrdEncoding } from '../read/decode'
-import { diffTrees, replaceValues, type AttrDiff } from './tree-edit'
+import { changeCount, compareTrees, expectedText, type StructureReport } from './structure'
+import type { AttrDiff } from './tree-edit'
 
 /**
  * Exportação experimental: árvore de trabalho → texto → bytes, com conferências antes de
@@ -19,7 +20,11 @@ export interface OriginalSource {
 }
 
 export interface ExportReport {
+  /** Valores trocados em atributos que já existiam. */
   readonly diffs: readonly AttrDiff[]
+  /** Todas as alterações: valores, atributos incluídos, controles removidos e acrescentados. */
+  readonly structure: StructureReport
+  readonly changes: number
   readonly encoding: SrdEncoding
   readonly bom: boolean
   readonly lineEndings: LineEndings
@@ -59,28 +64,30 @@ export function encodeSrdText(text: string, encoding: SrdEncoding, bom: boolean)
 
 /**
  * Serializa e confere. Só devolve bytes se:
- * 1. a árvore de trabalho difere da original apenas em valores de atributos;
- * 2. o texto serializado é igual ao original com esses valores trocados no lugar (conferência
- *    feita sobre o texto, independente de `print`);
- * 3. o parser lê o texto de novo, a árvore relida reimprime idêntica e tem as mesmas diferenças;
+ * 1. a árvore de trabalho difere da original só pelo que o laboratório sabe fazer: valores
+ *    trocados, atributos do catálogo acrescentados ao fim, controles removidos ou acrescentados
+ *    (com nome único), sem mudar a ordem das instruções existentes (`compareTrees`);
+ * 2. o texto serializado é igual ao texto esperado, montado a partir do texto original com
+ *    exatamente essas alterações (conferência feita sobre o texto, independente de `print`);
+ * 3. o parser lê o texto de novo, a árvore relida reimprime idêntica e tem as mesmas instruções;
  * 4. os bytes decodificam de volta no mesmo texto, com a mesma codificação e o mesmo BOM;
  * 5. os finais de linha continuam os do original;
  * 6. o laboratório consegue montar o modelo do arquivo relido.
  */
 export function prepareExport(original: OriginalSource, working: SrdTree): ExportResult {
   try {
-    const diff = diffTrees(original.tree, working)
-    if (!diff.ok) return fail(`a estrutura mudou (${diff.reason})`)
+    const comparison = compareTrees(original.tree, working)
+    if (!comparison.ok) return fail(`a estrutura mudou de forma não suportada (${comparison.reason})`)
+    const structure = comparison.report
 
     const text = print(working)
-    if (replaceValues(original.text, diff.diffs) !== text) {
-      return fail('o texto serializado difere do original fora dos valores alterados')
+    if (expectedText(original.text, original.tree, working, structure) !== text) {
+      return fail('o texto serializado difere do original fora das alterações feitas')
     }
 
     const reread = parse(text)
     if (print(reread) !== text) return fail('o texto relido pelo parser não se reconstrói idêntico')
-    const again = diffTrees(original.tree, reread)
-    if (!again.ok || !sameDiffs(again.diffs, diff.diffs)) return fail('o arquivo relido não contém as alterações esperadas')
+    if (!sameItems(reread, working)) return fail('o arquivo relido não contém as alterações esperadas')
 
     const lineEndings = countLineEndings(text)
     if (lineEndings.kind !== original.lineEndings.kind) {
@@ -98,18 +105,16 @@ export function prepareExport(original: OriginalSource, working: SrdTree): Expor
     return {
       ok: true,
       bytes,
-      report: { diffs: diff.diffs, encoding: original.encoding, bom: original.bom, lineEndings, originalBytes, bytes: bytes.length },
+      report: { diffs: structure.values, structure, changes: changeCount(structure), encoding: original.encoding, bom: original.bom, lineEndings, originalBytes, bytes: bytes.length },
     }
   } catch {
     return fail('a serialização falhou; nenhum arquivo foi gerado')
   }
 }
 
-function sameDiffs(a: readonly AttrDiff[], b: readonly AttrDiff[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((diff, index) => diff.ref.itemKey === b[index].ref.itemKey && diff.ref.attrIndex === b[index].ref.attrIndex && diff.after === b[index].after)
-  )
+/** Mesmas instruções, na mesma ordem, com o mesmo texto: as identidades do parser são novas. */
+function sameItems(a: SrdTree, b: SrdTree): boolean {
+  return a.items.length === b.items.length && a.items.every((item, index) => print({ items: [item], tail: '' }) === print({ items: [b.items[index]], tail: '' }))
 }
 
 function fail(reason: string): ExportResult {

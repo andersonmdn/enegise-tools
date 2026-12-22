@@ -89,3 +89,34 @@ function concat(prefix: readonly number[], body: Uint8Array): Uint8Array {
   out.set(body, prefix.length)
   return out
 }
+
+/**
+ * Documento fictício para a edição avançada (etapa 5), em `units=1` (pixels a 96 DPI: o
+ * desenho a 100% coincide com os valores nativos). Cada linha cobre um caso:
+ * - três Text e uma Column na banda detail, com fontes diferentes (valores mistos);
+ * - t_c já tem font.italic; t_a e t_b não (inclusão de atributo ausente);
+ * - Text, Line e Rectangle com posição literal: modelos para criar controles;
+ * - table e htmltable: estruturas que nunca podem ser removidas.
+ */
+export const LAYOUT_SRD_LINES = [
+  '$PBExportHeader$d_layout_ficticio.srd',
+  'release 22;',
+  'datawindow(units=1 timer_interval=0 color=16777215 processing=0 )',
+  'header(height=40 color="536870912" )',
+  'summary(height=0 color="536870912" )',
+  'footer(height=0 color="536870912" )',
+  'detail(height=120 color="536870912" )',
+  'table(column=(type=char(10) updatewhereclause=yes name=campo_a dbname="tabela_ficticia.campo_a" )',
+  ' retrieve="SELECT campo_a FROM tabela_ficticia" )',
+  'text(band=header alignment="0" text="Titulo" border="0" color="0" x="10" y="8" height="16" width="120" font.face="Arial" font.height="-10" font.weight="400" name=t_titulo visible="1" )',
+  'line(band=header x1="0" y1="38" x2="400" y2="38" pen.style="0" pen.width="1" pen.color="0" name=l_base visible="1" )',
+  'text(band=detail alignment="0" text="Primeiro" border="0" color="0" x="10" y="4" height="16" width="80" font.face="Arial" font.height="-10" font.weight="400" name=t_a visible="1" )',
+  'text(band=detail alignment="0" text="Segundo" border="0" color="0" x="30" y="30" height="16" width="60" font.face="Arial" font.height="-8" font.weight="700" name=t_b visible="1" )',
+  'text(band=detail alignment="1" text="Terceiro" border="0" color="0" x="50" y="70" height="20" width="100" font.face="Arial" font.height="-10" font.weight="400" font.italic="1" name=t_c visible="1" )',
+  'column(band=detail id=1 alignment="0" border="0" color="0" x="200" y="4" height="16" width="90" font.face="Arial" font.height="-10" font.weight="400" name=campo_a visible="1" )',
+  'rectangle(band=detail x="300" y="10" height="40" width="60" brush.hatch="6" brush.color="0" pen.style="0" pen.width="1" pen.color="0" name=r_caixa visible="1" )',
+  'htmltable(border="1" )',
+  '',
+]
+
+export const LAYOUT_SRD = LAYOUT_SRD_LINES.join('\r\n')

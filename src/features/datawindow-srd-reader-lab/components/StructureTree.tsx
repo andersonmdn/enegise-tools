@@ -3,16 +3,21 @@ import { AlertTriangle, EyeOff, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { elementTitle, kindLabel } from '../model/labels'
 import type { LabDocument, LabElement } from '../model/types'
+import { selectModeOf, type SelectMode } from './canvas-model'
 
 interface StructureTreeProps {
   document: LabDocument
   elementsById: ReadonlyMap<string, LabElement>
+  /** Seleção, sincronizada com o desenho. */
+  selectedIds: ReadonlySet<string>
+  /** Referência da seleção (foco dos comandos). */
   selectedId: string | null
   /** Muda quando a seleção vem de fora da árvore: rola até o item. */
   revealToken: number
   /** Elementos com aviso ligado a eles. */
   warned: ReadonlySet<string>
-  onSelect: (id: string) => void
+  /** Ctrl/Cmd + clique acrescenta ou retira; Shift + clique seleciona o intervalo. */
+  onSelect: (id: string, mode: SelectMode) => void
 }
 
 interface Section {
@@ -28,7 +33,7 @@ interface Row {
 }
 
 /** Árvore montada a partir do modelo de leitura: nada aqui vem de dados fixos. */
-export function StructureTree({ document, elementsById, selectedId, revealToken, warned, onSelect }: StructureTreeProps) {
+export function StructureTree({ document, elementsById, selectedIds, selectedId, revealToken, warned, onSelect }: StructureTreeProps) {
   const [filter, setFilter] = useState('')
   const filterId = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -85,12 +90,12 @@ export function StructureTree({ document, elementsById, selectedId, revealToken,
               <ul>
                 {rows.map((row) => (
                   <li key={`${row.element.id}-${row.label ?? ''}`}>
-                    <TreeButton element={row.element} label={row.label} selectedId={selectedId} warned={warned} onSelect={onSelect} />
+                    <TreeButton element={row.element} label={row.label} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} />
                     {row.children && row.children.length > 0 && (
                       <ul className="ml-3 border-l pl-1">
                         {row.children.map((child) => (
                           <li key={child.id}>
-                            <TreeButton element={child} selectedId={selectedId} warned={warned} onSelect={onSelect} />
+                            <TreeButton element={child} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} />
                           </li>
                         ))}
                       </ul>
@@ -109,17 +114,20 @@ export function StructureTree({ document, elementsById, selectedId, revealToken,
 function TreeButton({
   element,
   label,
+  selectedIds,
   selectedId,
   warned,
   onSelect,
 }: {
   element: LabElement
   label?: string
+  selectedIds: ReadonlySet<string>
   selectedId: string | null
   warned: ReadonlySet<string>
-  onSelect: (id: string) => void
+  onSelect: (id: string, mode: SelectMode) => void
 }) {
-  const selected = element.id === selectedId
+  const selected = selectedIds.has(element.id)
+  const primary = selected && element.id === selectedId && selectedIds.size > 1
   // Tipo sem representação com posição aparece só como área tracejada.
   const mark =
     element.notDrawnReason === null ? null : element.geometry !== null ? 'só a área' : 'não desenhado'
@@ -129,12 +137,15 @@ function TreeButton({
   return (
     <button
       type="button"
-      onClick={() => onSelect(element.id)}
+      onClick={(event) => onSelect(element.id, selectModeOf(event))}
       aria-current={selected ? 'true' : undefined}
       data-tree-id={element.id}
+      data-primary={primary ? 'true' : undefined}
+      title={primary ? 'Referência da seleção' : undefined}
       className={cn(
         'focus-ring flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm coarse:py-2',
         selected ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+        primary && 'shadow-[inset_3px_0_0_rgb(var(--accent))]',
       )}
     >
       <span className="min-w-0 flex-1 truncate">{label ?? elementTitle(element)}</span>
