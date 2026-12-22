@@ -72,7 +72,8 @@ describe('Leitor de SRD (laboratório): estados', () => {
     render(<SrdReaderLabPage />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await canvas().findByRole('button', { name: 'Coluna SEGREDO_NOME' }))
-    await user.click(details().getByRole('button', { name: /Coluna da tabela SEGREDO_NOME/ }))
+    expect(within(details().getByRole('region', { name: 'Campo de dados' })).getByText('char(20)')).toBeInTheDocument()
+    await user.click(details().getByRole('button', { name: 'Ver definição' }))
     expect(details().getByRole('heading', { name: 'Coluna da tabela SEGREDO_NOME' })).toBeInTheDocument()
   })
 

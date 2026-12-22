@@ -120,3 +120,47 @@ export const LAYOUT_SRD_LINES = [
 ]
 
 export const LAYOUT_SRD = LAYOUT_SRD_LINES.join('\r\n')
+
+/**
+ * Documento fictício para Columns, Compute e criação ampliada (etapa 6), em `units=1`. Cada linha
+ * cobre um caso:
+ * - table com quatro campos: dois com Column no layout (nome_ficticio, quantidade) e dois sem
+ *   representação visual (valor, data_ref), que podem ser inseridos;
+ * - nome_ficticio com estilo edit (modelo de Column); quantidade com editmask (não é modelo);
+ * - c_total cita o valor de quantidade; c_dobro cita c_total (remover c_total é bloqueado);
+ * - t_aviso cita nome_ficticio.protect numa expressão (remover a Column nome_ficticio é bloqueado,
+ *   e t_aviso não serve de modelo por ter expressão);
+ * - Button, GroupBox, Ellipse, RoundRectangle e Bitmap com posição literal: modelos de criação.
+ */
+export const STRUCTURE_SRD_LINES = [
+  '$PBExportHeader$d_estrutura_ficticia.srd',
+  'release 22;',
+  'datawindow(units=1 timer_interval=0 color=16777215 processing=0 )',
+  'header(height=40 color="536870912" )',
+  'summary(height=30 color="536870912" )',
+  'footer(height=0 color="536870912" )',
+  'detail(height=100 color="536870912" )',
+  'table(column=(type=char(20) updatewhereclause=yes name=nome_ficticio dbname="cadastro_ficticio.nome_ficticio" )',
+  ' column=(type=long updatewhereclause=yes name=quantidade dbname="cadastro_ficticio.quantidade" )',
+  ' column=(type=decimal(2) updatewhereclause=yes name=valor dbname="cadastro_ficticio.valor" )',
+  ' column=(type=date updatewhereclause=yes name=data_ref dbname="cadastro_ficticio.data_ref" )',
+  ' retrieve="SELECT nome_ficticio, quantidade, valor, data_ref FROM cadastro_ficticio" )',
+  'text(band=header alignment="0" text="Nome" border="0" color="0" x="10" y="8" height="16" width="120" font.face="Arial" font.height="-10" font.weight="400" name=nome_ficticio_t visible="1" )',
+  'button(band=header text="Ok" filename="" action="0" border="0" color="0" x="300" y="8" height="24" width="60" name=b_ok visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'bitmap(band=header filename="logo_ficticio.bmp" x="380" y="4" height="30" width="30" border="0" name=p_logo visible="1" )',
+  'column(band=detail id=1 alignment="0" tabsequence=10 border="0" color="0" x="10" y="4" height="16" width="150" format="[general]" name=nome_ficticio visible="1" edit.limit=20 edit.case=any edit.autoselect=yes font.face="Arial" font.height="-10" font.weight="400" )',
+  'column(band=detail id=2 alignment="1" tabsequence=20 border="0" color="0" x="170" y="4" height="16" width="80" format="#,##0" name=quantidade visible="1" editmask.mask="###,##0" font.face="Arial" font.height="-10" font.weight="400" )',
+  'text(band=detail alignment="0" text="Aviso" border="0" color="0~tif(nome_ficticio.protect = 1, 255, 0)" x="10" y="40" height="16" width="60" font.face="Arial" font.height="-10" font.weight="400" name=t_aviso visible="1" )',
+  'groupbox(band=detail text="Grupo" border="5" color="0" x="300" y="2" height="60" width="120" name=gb_dados visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'ellipse(band=detail x="440" y="10" height="30" width="30" brush.hatch="6" brush.color="0" pen.style="0" pen.width="1" pen.color="0" name=e_marca visible="1" )',
+  'roundrectangle(band=detail x="480" y="10" height="30" width="50" brush.hatch="6" brush.color="0" pen.style="0" pen.width="1" pen.color="0" ellipseheight="10" ellipsewidth="10" name=rr_caixa visible="1" )',
+  'compute(band=summary alignment="1" expression="sum(quantidade for all)" border="0" color="0" x="170" y="4" height="16" width="80" format="#,##0" name=c_total visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'compute(band=summary alignment="1" expression="c_total * 2" border="0" color="0" x="260" y="4" height="16" width="80" format="#,##0" name=c_dobro visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'htmltable(border="1" )',
+  '',
+]
+
+export const STRUCTURE_SRD = STRUCTURE_SRD_LINES.join('\r\n')
+
+/** Trecho de `table(...)` do documento acima, para conferir que nunca muda. */
+export const STRUCTURE_TABLE = STRUCTURE_SRD_LINES.slice(7, 12).join('\r\n')

@@ -40,9 +40,9 @@ describe('catálogo de propriedades e matriz de suporte', () => {
     expect(editors('l_sep')).toMatchObject({ x1: 'integer', y1: 'integer', x2: 'integer', y2: 'integer', 'pen.style': 'integer' })
   })
 
-  it('atributo fora do catálogo: valor bruto; composto e $$HEX$$: somente leitura', () => {
+  it('tag no catálogo; composto e $$HEX$$: somente leitura', () => {
     const text = 'detail(height=20 )\ntext(band=detail x="1" y="1" width="1" height="1" tag="livre" format=("a","b") font.face="$$HEX2$$41004200$$ENDHEX$$" name=t_x )'
-    expect(editors('t_x', text)).toMatchObject({ tag: 'raw', format: 'readonly', 'font.face': 'readonly' })
+    expect(editors('t_x', text)).toMatchObject({ tag: 'text', format: 'readonly', 'font.face': 'readonly' })
   })
 
   it('tipos sem edição segura ficam somente leitura', () => {
