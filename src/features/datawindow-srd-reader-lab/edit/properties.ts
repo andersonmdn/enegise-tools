@@ -59,6 +59,12 @@ interface PropertyDef {
 const COLOR_HINT = 'Número como está no SRD, sem conversão de cor (V-04 pendente)'
 const CODE_HINT = 'Código numérico do SRD; o laboratório não traduz os valores'
 const UNIT_HINT = 'Valor nativo do SRD, gravado sem conversão; o desenho converte para a tela'
+/**
+ * Códigos de traço e preenchimento segundo o DataWindow Reference (Pen.Style, Brush.Hatch). O
+ * desenho os usa só como aproximação; a gravação é sempre o número informado, sem tradução.
+ */
+const PEN_STYLE_HINT = '0 contínuo, 1 tracejado, 2 pontilhado, 3 traço e ponto, 4 traço e dois pontos, 5 sem traço (DataWindow Reference); gravado como está'
+const BRUSH_HATCH_HINT = '0 horizontal, 1 diagonal ascendente, 2 vertical, 3 cruz, 4 diagonal descendente, 5 cruz diagonal, 6 sólido, 7 transparente (DataWindow Reference); gravado como está'
 
 /** Atributos de controles. Chave em minúsculas. */
 const CONTROL_PROPERTIES: Record<string, PropertyDef> = {
@@ -101,9 +107,11 @@ const CONTROL_PROPERTIES: Record<string, PropertyDef> = {
   border: { label: 'Borda', group: 'appearance', editor: 'integer', hint: CODE_HINT },
   'pen.color': { label: 'Cor do traço', group: 'appearance', editor: 'integer', hint: COLOR_HINT },
   'pen.width': { label: 'Espessura do traço', group: 'appearance', editor: 'integer', hint: UNIT_HINT },
-  'pen.style': { label: 'pen.style', group: 'appearance', editor: 'integer', hint: CODE_HINT },
+  'pen.style': { label: 'Estilo do traço (pen.style)', group: 'appearance', editor: 'integer', hint: PEN_STYLE_HINT },
   'brush.color': { label: 'Cor do preenchimento', group: 'appearance', editor: 'integer', hint: COLOR_HINT },
-  'brush.hatch': { label: 'brush.hatch', group: 'appearance', editor: 'integer', hint: CODE_HINT },
+  'brush.hatch': { label: 'Preenchimento (brush.hatch)', group: 'appearance', editor: 'integer', hint: BRUSH_HATCH_HINT },
+  ellipseheight: { label: 'Raio vertical dos cantos (ellipseheight)', group: 'appearance', editor: 'integer', hint: UNIT_HINT, kinds: ['roundrectangle'] },
+  ellipsewidth: { label: 'Raio horizontal dos cantos (ellipsewidth)', group: 'appearance', editor: 'integer', hint: UNIT_HINT, kinds: ['roundrectangle'] },
   visible: { label: 'Visível', group: 'visibility', editor: 'switch', hint: '1 visível, 0 oculto na execução' },
 }
 
@@ -122,7 +130,7 @@ const GROUP_PROPERTIES: Record<string, PropertyDef> = {
 /** Atributos que nunca são editados, em qualquer elemento, com o motivo. */
 const PROTECTED: readonly { readonly match: (name: string) => boolean; readonly reason: string }[] = [
   { match: (n) => n === 'name', reason: 'identidade do objeto, citada por expressões e scripts: renomear não é suportado' },
-  { match: (n) => n === 'band', reason: 'mudar de banda é alteração estrutural, fora da edição experimental' },
+  { match: (n) => n === 'band', reason: 'alteração estrutural: use "Mudar de banda", que confere a banda de destino e ajusta a posição' },
   { match: (n) => n === 'id', reason: 'liga o controle à coluna da fonte de dados; nunca renumerar (RN-02)' },
   {
     match: (n) =>
@@ -344,9 +352,11 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   { name: 'pen.color', label: 'Cor do traço', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: COLOR_HINT, restriction: null },
   { name: 'pen.width', label: 'Espessura do traço', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: UNIT_HINT, restriction: null },
-  { name: 'pen.style', label: 'pen.style', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: CODE_HINT, restriction: null },
+  { name: 'pen.style', label: 'Estilo do traço (pen.style)', group: 'appearance', editor: 'integer', kinds: PEN, insertable: [], hint: PEN_STYLE_HINT, restriction: null },
   { name: 'brush.color', label: 'Cor do preenchimento', group: 'appearance', editor: 'integer', kinds: SHAPES, insertable: [], hint: COLOR_HINT, restriction: null },
-  { name: 'brush.hatch', label: 'brush.hatch', group: 'appearance', editor: 'integer', kinds: SHAPES, insertable: [], hint: CODE_HINT, restriction: null },
+  { name: 'brush.hatch', label: 'Preenchimento (brush.hatch)', group: 'appearance', editor: 'integer', kinds: SHAPES, insertable: [], hint: BRUSH_HATCH_HINT, restriction: null },
+  { name: 'ellipseheight', label: 'Raio vertical dos cantos', group: 'appearance', editor: 'integer', kinds: ['roundrectangle'], insertable: [], hint: UNIT_HINT, restriction: null },
+  { name: 'ellipsewidth', label: 'Raio horizontal dos cantos', group: 'appearance', editor: 'integer', kinds: ['roundrectangle'], insertable: [], hint: UNIT_HINT, restriction: null },
   { name: 'visible', label: 'Visível', group: 'visibility', editor: 'switch', kinds: [...TEXTUAL, ...PEN], insertable: TEXTUAL, hint: '1 visível, 0 oculto na execução', restriction: null },
 ]
 

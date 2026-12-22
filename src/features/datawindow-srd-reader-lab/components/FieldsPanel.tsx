@@ -35,8 +35,9 @@ export function FieldsPanel({ fields, elementsById, insertProblem, activeIndex, 
   return (
     <div className="min-h-0 flex-1 overflow-auto p-2" aria-label="Campos da fonte de dados" role="region">
       <p className="px-2 pb-2 text-xs text-ink-muted">
-        Campos de table(...), na ordem do arquivo. Inserir cria só o objeto visual (Column) com o id e o nome do campo; SQL e
-        definições não mudam.
+        Campos de table(...), na ordem do arquivo, com a quantidade de objetos visuais (Column) de cada um. Inserir cria só um
+        objeto visual com o id do campo, também para um campo já representado (nome próprio, como campo_1); SQL e definições não
+        mudam.
       </p>
       <ul className="space-y-1">
         {fields.map((field) => {
@@ -64,13 +65,29 @@ export function FieldsPanel({ fields, elementsById, insertProblem, activeIndex, 
                     id {field.index} · {field.type ?? 'tipo não informado'}
                   </p>
                 </div>
+                <span
+                  data-testid="field-usage-count"
+                  title={`${field.usages.length} ${field.usages.length === 1 ? 'objeto visual' : 'objetos visuais'} no layout`}
+                  className={cn(
+                    'mt-0.5 shrink-0 rounded px-1.5 text-[11px] tabular-nums',
+                    field.usages.length === 0 ? 'text-ink-faint' : field.usages.length > 1 ? 'bg-accent/15 text-ink' : 'bg-raised text-ink-muted',
+                  )}
+                >
+                  {field.usages.length}×<span className="sr-only"> {field.usages.length === 1 ? 'objeto visual' : 'objetos visuais'}</span>
+                </span>
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`Inserir ${label} no layout`}
+                  aria-label={field.usages.length > 0 ? `Inserir outro objeto de ${label} no layout` : `Inserir ${label} no layout`}
                   aria-pressed={active}
                   aria-disabled={problem !== null || undefined}
-                  title={problem ? `Inserir: indisponível, ${problem}` : `Inserir ${label} no layout (clique ou arraste numa banda)`}
+                  title={
+                    problem
+                      ? `Inserir: indisponível, ${problem}`
+                      : field.usages.length > 0
+                        ? `Inserir outro objeto visual de ${label} (copia o estilo do objeto existente; nome próprio)`
+                        : `Inserir ${label} no layout (clique ou arraste numa banda)`
+                  }
                   onClick={() => (problem ? onUnavailable(field, problem) : onInsert(field))}
                   className={cn('size-7 shrink-0 coarse:size-11', active && 'bg-line text-ink', problem && 'opacity-40 hover:bg-transparent')}
                 >
@@ -81,7 +98,7 @@ export function FieldsPanel({ fields, elementsById, insertProblem, activeIndex, 
                 <p className="mt-0.5 text-[11px] text-ink-muted">Não usado no layout</p>
               ) : (
                 <p className="mt-0.5 text-[11px] text-ink-muted">
-                  No layout:{' '}
+                  No layout ({field.usages.length}):{' '}
                   {field.usages.map((id, index) => {
                     const element = elementsById.get(id)
                     return (

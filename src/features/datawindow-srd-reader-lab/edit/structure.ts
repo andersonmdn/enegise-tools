@@ -1,10 +1,11 @@
-import { parse, print, type SrdAttr, type SrdItem, type SrdTree } from '@/features/datawindow-editor/syntax'
+import { print, type SrdAttr, type SrdItem, type SrdTree } from '@/features/datawindow-editor/syntax'
 import { treeOffsets } from '../model/source'
 import type { Geometry } from '../model/types'
 import { checkRaw, decodeInteger, encodeInteger, encodeText, isIntegerRaw } from './codecs'
 import { translate } from './layout'
 import { isInsertable } from './properties'
 import { brokenReference } from './references'
+import { columnIdOf, tableColumnsOf } from './table'
 import type { AttrDiff } from './tree-edit'
 
 /**
@@ -43,11 +44,13 @@ export const REMOVABLE_KEYWORDS: readonly string[] = [
 ]
 
 /**
- * Controles que podem ser duplicados. Column fica de fora: duas colunas visuais para a mesma
- * definição (`id`) não têm regra comprovada (DP-09).
+ * Controles que podem ser duplicados. Desde a etapa 7, Column também: a cópia é outro objeto
+ * visual do mesmo campo (mesmo `id`, nome `<campo>_N`), forma observada na DW_REFERENCE_LOCAL
+ * (COLUMN_REPEAT_EXAMPLE). DP-09 aguarda a decisão do responsável; a exportação confere a forma.
  */
 export const DUPLICABLE_KEYWORDS: readonly string[] = [
   'text',
+  'column',
   'compute',
   'line',
   'rectangle',
@@ -59,12 +62,14 @@ export const DUPLICABLE_KEYWORDS: readonly string[] = [
 ]
 
 /**
- * Controles que podem ser acrescentados ao documento: os duplicáveis e, desde a etapa 6, Column
- * criada para um campo existente de `table(...)` que ainda não tem objeto visual (RN-04).
+ * Controles que podem ser acrescentados ao documento: os duplicáveis (Column sempre ligada a um
+ * campo existente de `table(...)`, RN-04).
  */
-export const ADDABLE_KEYWORDS: readonly string[] = [...DUPLICABLE_KEYWORDS, 'column']
+export const ADDABLE_KEYWORDS: readonly string[] = DUPLICABLE_KEYWORDS
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export { columnIdOf, tableColumnsOf }
 
 function attrsOf(item: SrdItem): readonly SrdAttr[] {
   if (item.body.kind !== 'attrs') throw new StructureError('instrução sem atributos')
@@ -230,10 +235,45 @@ export function cloneControl(
   let item: SrdItem = { ...template, key, lead: leadFor(tree, template) }
   const nameRaw = attrRaw(template, 'name')
   if (nameRaw !== null) {
-    const name = uniqueName(nameOf(template), template.keyword, taken)
+    const field = template.keyword.toLowerCase() === 'column' ? fieldNameOf(tree, template) : null
+    const name = field ? columnInstanceName(field, taken) : uniqueName(nameOf(template), template.keyword, taken)
     item = writeAttr(item, 'name', nameRaw.startsWith('"') ? `"${name}"` : name)
   }
   return item
+}
+
+/**
+ * Nome de um objeto visual de Column: o nome do campo, se livre; senão `<campo>_1`, `<campo>_2`...
+ * (forma do COLUMN_REPEAT_EXAMPLE). O sufixo nunca é tirado do nome do campo, mesmo que ele
+ * termine em `_N`. `taken` é atualizado.
+ */
+export function columnInstanceName(fieldName: string, taken: Set<string>): string {
+  if (!taken.has(fieldName.toLowerCase())) {
+    taken.add(fieldName.toLowerCase())
+    return fieldName
+  }
+  for (let n = 1; ; n++) {
+    const candidate = `${fieldName}_${n}`
+    if (!taken.has(candidate.toLowerCase())) {
+      taken.add(candidate.toLowerCase())
+      return candidate
+    }
+  }
+}
+
+/** O nome é o do campo ou `<campo>_N`? Conferência da exportação para Column nova. */
+export function isColumnInstanceName(name: string, fieldName: string): boolean {
+  const lower = name.toLowerCase()
+  const field = fieldName.toLowerCase()
+  return lower === field || (lower.startsWith(`${field}_`) && /^\d+$/.test(lower.slice(field.length + 1)))
+}
+
+/** Nome do campo de `table(...)` ligado à Column (`id=N`), quando legível. */
+export function fieldNameOf(tree: SrdTree, column: SrdItem): string | null {
+  const id = columnIdOf(column)
+  if (id === null) return null
+  const name = tableColumnsOf(tree)[id - 1]?.name ?? null
+  return name && IDENTIFIER.test(name) ? name : null
 }
 
 export function removalProblem(item: SrdItem): string | null {
@@ -289,14 +329,17 @@ export function writeGeometries(tree: SrdTree, changes: ReadonlyMap<string, Geom
 
 /** Por que o controle não pode ser duplicado, ou `null`. */
 export function duplicationProblem(item: SrdItem): string | null {
-  if (!DUPLICABLE_KEYWORDS.includes(item.keyword.toLowerCase())) {
-    return item.keyword.toLowerCase() === 'column'
-      ? 'Column não é duplicada: duas colunas visuais para o mesmo campo não têm regra comprovada no PowerBuilder (DP-09)'
-      : `${item.keyword} não é duplicado nesta etapa`
-  }
+  if (!DUPLICABLE_KEYWORDS.includes(item.keyword.toLowerCase())) return `${item.keyword} não é duplicado nesta etapa`
   if (attrRaw(item, 'band') === null) return `${item.keyword} sem banda`
   if (readGeometry(item) === null) return `${item.keyword} sem posição em inteiros literais`
   return null
+}
+
+/** Duplicação de Column: precisa de campo legível em `table(...)` para dar nome à cópia. */
+function columnDuplicationProblem(tree: SrdTree, item: SrdItem): string | null {
+  if (item.keyword.toLowerCase() !== 'column') return null
+  if (attrRaw(item, 'name') === null) return 'Column sem name: a cópia não teria nome próprio'
+  return fieldNameOf(tree, item) ? null : 'Column sem campo legível em table(...): a cópia não teria nome derivado do campo'
 }
 
 /**
@@ -310,7 +353,7 @@ export function duplicateControls(tree: SrdTree, keys: readonly string[], mint: 
   const taken = usedNames(tree)
   let next = tree
   for (const source of sources) {
-    const problem = duplicationProblem(source)
+    const problem = duplicationProblem(source) ?? columnDuplicationProblem(tree, source)
     if (problem) throw new StructureError(problem)
     const copy = writeGeometry(cloneControl(tree, source, mint(), taken), translate(readGeometry(source)!, dx, dy))
     next = insertItems(next, source.key, [copy])
@@ -319,8 +362,12 @@ export function duplicateControls(tree: SrdTree, keys: readonly string[], mint: 
 }
 
 export interface NewControl {
-  /** Instrução do próprio arquivo usada como modelo (mesmo tipo). */
+  /** Instrução do próprio arquivo usada como modelo (mesmo tipo). Ignorado com `synthetic`. */
   readonly templateKey: string
+  /** Etapa 7: modelo sintético do laboratório (`synthetic.ts`), fora do documento. */
+  readonly synthetic?: SrdItem | null
+  /** Bitmap: arquivo da imagem informado pelo usuário; obrigatório com modelo sintético. */
+  readonly filename?: string | null
   /** Banda de destino, como em `band=`. */
   readonly band: string
   readonly geometry: Geometry
@@ -332,43 +379,21 @@ export interface NewControl {
   readonly fieldIndex?: number | null
 }
 
-/** Definições de coluna de `table(...)`, na ordem do arquivo, divididas pelo próprio parser. */
-export function tableColumnsOf(tree: SrdTree): { readonly name: string | null }[] {
-  const table = tree.items.find((item) => item.keyword.toLowerCase() === 'table')
-  if (!table || table.body.kind !== 'attrs') return []
-  return table.body.attrs
-    .filter((attr) => attr.name.toLowerCase() === 'column')
-    .map((attr) => {
-      try {
-        const parsed = parse(`column${attr.raw}`)
-        const item = parsed.items.length === 1 && parsed.tail === '' ? parsed.items[0] : null
-        return { name: item && item.lead === '' ? nameOf(item) : null }
-      } catch {
-        return { name: null }
-      }
-    })
-}
-
-/** Valor inteiro de `id=` de uma Column; `null` quando falta ou não é inteiro literal. */
-export function columnIdOf(item: SrdItem): number | null {
-  const raw = attrRaw(item, 'id')
-  return raw !== null && isIntegerRaw(raw) ? Number.parseInt(decodeInteger(raw), 10) : null
-}
-
 /**
  * Por que não se pode criar uma Column para o campo `fieldIndex`, ou `null`. Regras: o campo
- * existe e tem nome; nenhuma Column do documento já o representa (um segundo objeto para o mesmo
- * campo depende de DP-09); o nome do campo não está em uso por outro objeto (RN-06).
+ * existe e tem nome legível. Desde a etapa 7, um campo já representado aceita outro objeto visual
+ * (nome `<campo>_N`, COLUMN_REPEAT_EXAMPLE); o nome nunca colide com outro objeto (RN-06).
  */
 export function columnCreationProblem(tree: SrdTree, fieldIndex: number): string | null {
   const field = tableColumnsOf(tree)[fieldIndex - 1]
   if (!field) return 'campo inexistente em table(...)'
   if (!field.name || !IDENTIFIER.test(field.name)) return 'o campo não tem nome legível em table(...)'
-  if (tree.items.some((item) => item.keyword.toLowerCase() === 'column' && columnIdOf(item) === fieldIndex)) {
-    return 'o campo já tem um objeto visual; um segundo objeto para o mesmo campo não tem regra comprovada no PowerBuilder (DP-09)'
-  }
-  if (usedNames(tree).has(field.name.toLowerCase())) return `o nome ${field.name} já é usado por outro objeto (RN-06)`
   return null
+}
+
+/** Objetos visuais (Column) ligados ao campo `fieldIndex`, na ordem do arquivo. */
+export function columnsOfField(tree: SrdTree, fieldIndex: number): SrdItem[] {
+  return tree.items.filter((item) => item.keyword.toLowerCase() === 'column' && columnIdOf(item) === fieldIndex)
 }
 
 /**
@@ -381,11 +406,13 @@ export function columnCreationProblem(tree: SrdTree, fieldIndex: number): string
  * - Compute: a expressão do modelo é sempre substituída pela informada; vazia é recusada.
  */
 export function createControl(tree: SrdTree, spec: NewControl, key: string): SrdTree {
-  const template = tree.items.find((item) => item.key === spec.templateKey)
+  const template = spec.synthetic ?? tree.items.find((item) => item.key === spec.templateKey)
   if (!template) throw new StructureError('modelo inexistente no documento')
   if (readGeometry(template)?.kind !== spec.geometry.kind) throw new StructureError('geometria incompatível com o modelo')
+  if (!declaredBands(tree).includes(spec.band.toLowerCase())) throw new StructureError(`banda ${spec.band} não declarada no documento`)
   const keyword = template.keyword.toLowerCase()
-  let item = cloneControl(tree, template, key, usedNames(tree), ADDABLE_KEYWORDS)
+  const taken = usedNames(tree)
+  let item = cloneControl(tree, template, key, taken, ADDABLE_KEYWORDS)
   const bandRaw = attrRaw(item, 'band')!
   item = writeAttr(item, 'band', bandRaw.startsWith('"') ? `"${spec.band}"` : spec.band)
   item = writeGeometry(item, spec.geometry)
@@ -402,7 +429,10 @@ export function createControl(tree: SrdTree, spec: NewControl, key: string): Srd
     const encoded = encodeInteger(String(fieldIndex), idRaw)
     if (!encoded.ok) throw new StructureError(`id: ${encoded.error}`)
     item = writeAttr(item, 'id', encoded.raw)
-    item = writeAttr(item, 'name', nameRaw.startsWith('"') ? `"${fieldName}"` : fieldName)
+    // O nome provisório da cópia sai de `taken`; o definitivo depende do campo escolhido.
+    taken.delete((nameOf(item) ?? '').toLowerCase())
+    const name = columnInstanceName(fieldName, taken)
+    item = writeAttr(item, 'name', nameRaw.startsWith('"') ? `"${name}"` : name)
   } else if (spec.fieldIndex != null) {
     throw new StructureError('só Column é ligada a um campo')
   }
@@ -419,15 +449,107 @@ export function createControl(tree: SrdTree, spec: NewControl, key: string): Srd
     throw new StructureError('só Compute recebe expressão')
   }
 
+  if (keyword === 'bitmap' && (spec.synthetic || spec.filename != null)) {
+    const filename = spec.filename ?? ''
+    if (filename.trim() === '') throw new StructureError('informe o arquivo da imagem do Bitmap')
+    if (filename.includes('~t') || /[\r\n]/.test(filename)) throw new StructureError('o arquivo da imagem não pode ter quebra de linha nem expressão')
+    const filenameRaw = attrRaw(item, 'filename')
+    if (filenameRaw === null) throw new StructureError('o modelo de Bitmap não tem filename')
+    const encoded = encodeText(filename, filenameRaw.startsWith('"') ? filenameRaw : '""')
+    if (!encoded.ok) throw new StructureError(`filename: ${encoded.error}`)
+    item = writeAttr(item, 'filename', encoded.raw)
+  } else if (spec.filename != null) {
+    throw new StructureError('só Bitmap recebe arquivo de imagem')
+  }
+
   const textRaw = attrRaw(item, 'text')
   if (spec.text !== null && textRaw !== null) {
     const encoded = encodeText(spec.text, textRaw.startsWith('"') ? textRaw : '""')
     if (!encoded.ok) throw new StructureError(`text: ${encoded.error}`)
     item = writeAttr(item, 'text', encoded.raw)
   }
-  const after = lastControlKey(tree)
-  if (!after) throw new StructureError('o documento não tem controles: posição de inserção desconhecida')
+  const after = insertionPoint(tree)
+  if (!after) throw new StructureError('o documento não tem bandas nem controles: posição de inserção desconhecida')
   return insertItems(tree, after, [item])
+}
+
+/**
+ * Onde entra um controle novo: depois do último controle (por cima dos demais no desenho); sem
+ * controles, depois de `table(...)` ou da última banda, que é onde o PowerBuilder começa a lista
+ * de controles.
+ */
+export function insertionPoint(tree: SrdTree): string | null {
+  const control = lastControlKey(tree)
+  if (control) return control
+  for (let index = tree.items.length - 1; index >= 0; index--) {
+    const keyword = tree.items[index].keyword.toLowerCase()
+    if (keyword === 'table' || MAIN_BANDS.includes(keyword)) return tree.items[index].key
+  }
+  return null
+}
+
+// ── Bandas (etapa 7) ─────────────────────────────────────────────────────────
+
+const MAIN_BANDS: readonly string[] = ['header', 'detail', 'summary', 'footer']
+
+/**
+ * Bandas que podem receber controles, em minúsculas: as principais declaradas no documento e as
+ * de grupo (`header.N`, `trailer.N`) de cada `group(...)` com `level` em inteiro literal. Camadas
+ * (`foreground`, `background`) ficam de fora: posição relativa ao DataWindow inteiro.
+ */
+export function declaredBands(tree: SrdTree): string[] {
+  const bands: string[] = []
+  for (const item of tree.items) {
+    const keyword = item.keyword.toLowerCase()
+    if (MAIN_BANDS.includes(keyword) && !bands.includes(keyword)) bands.push(keyword)
+    if (keyword === 'group') {
+      const raw = attrRaw(item, 'level')
+      if (raw === null || !isIntegerRaw(raw)) continue
+      const level = Number.parseInt(decodeInteger(raw), 10)
+      for (const part of ['header', 'trailer']) if (!bands.includes(`${part}.${level}`)) bands.push(`${part}.${level}`)
+    }
+  }
+  return bands
+}
+
+/** Banda do controle, sem aspas, em minúsculas. */
+export function bandOf(item: SrdItem): string | null {
+  const raw = attrRaw(item, 'band')
+  if (raw === null) return null
+  return (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw).toLowerCase()
+}
+
+/** Por que o controle não pode mudar de banda, ou `null`. */
+export function bandMoveProblem(tree: SrdTree, item: SrdItem, band: string): string | null {
+  if (!REMOVABLE_KEYWORDS.includes(item.keyword.toLowerCase())) return `${item.keyword}(...) não muda de banda: só controles desenhados`
+  const current = bandOf(item)
+  if (current === null) return `${item.keyword} sem banda`
+  if (!declaredBands(tree).includes(current)) return `${item.keyword} está fora das bandas declaradas (camada ou banda desconhecida)`
+  if (!declaredBands(tree).includes(band.toLowerCase())) return `banda ${band} não declarada no documento`
+  if (readGeometry(item) === null) return `${item.keyword} sem posição em inteiros literais`
+  return null
+}
+
+export interface BandMove {
+  readonly band: string
+  /** Geometria na banda de destino (Y relativo a ela), em unidades nativas. */
+  readonly geometry: Geometry
+}
+
+/**
+ * Muda controles de banda numa operação só: grava `band` (na forma de aspas atual) e a geometria
+ * relativa à banda nova. Nome, identidade, ordem das instruções e demais atributos não mudam: a
+ * referência por nome continua a mesma, e o campo de dados de uma Column (`id`) não é tocado.
+ */
+export function moveToBand(tree: SrdTree, moves: ReadonlyMap<string, BandMove>): SrdTree {
+  return patchItems(tree, moves.keys(), (item) => {
+    const move = moves.get(item.key)!
+    const problem = bandMoveProblem(tree, item, move.band)
+    if (problem) throw new StructureError(problem)
+    const raw = attrRaw(item, 'band')!
+    const next = writeAttr(item, 'band', raw.startsWith('"') ? `"${move.band}"` : move.band)
+    return writeGeometry(next, move.geometry)
+  })
 }
 
 // ── Comparação para a exportação ─────────────────────────────────────────────
@@ -492,8 +614,11 @@ export function compareTrees(original: SrdTree, working: SrdTree): StructureComp
     if (problem) return fail(`instrução ${index + 1} (${before.keyword}): ${problem}`)
     if (before.body.kind !== 'attrs' || item.body.kind !== 'attrs') continue
     const now = item.body.attrs
+    let bandProblem: string | null = null
     before.body.attrs.forEach((attr, attrIndex) => {
       if (attr.raw === now[attrIndex].raw) return
+      if (attr.name.toLowerCase() === 'band' && !bandProblem) bandProblem = bandChangeProblem(original, before, item)
+      if (attr.name.toLowerCase() === 'id' && before.keyword.toLowerCase() === 'column') bandProblem ??= 'id de Column alterado (RN-02)'
       values.push({
         ref: { itemKey: item.key, attrIndex },
         keyword: item.keyword,
@@ -503,6 +628,7 @@ export function compareTrees(original: SrdTree, working: SrdTree): StructureComp
         valueStart: offsets[index].attrs[attrIndex].valueStart,
       })
     })
+    if (bandProblem) return fail(`instrução ${index + 1} (${before.keyword}): ${bandProblem}`)
     for (const attr of now.slice(before.body.attrs.length)) {
       addedAttrs.push({ itemKey: item.key, keyword: item.keyword, name: attr.name, raw: attr.raw })
     }
@@ -522,17 +648,21 @@ export function compareTrees(original: SrdTree, working: SrdTree): StructureComp
   const broken = brokenReference(working, removed)
   if (broken) return fail(broken)
 
-  // Column nova: aponta para um campo existente, com o nome dele, e é o único objeto visual do campo.
+  // Column nova: aponta para um campo existente e tem o nome dele ou `<campo>_N` (etapa 7: vários
+  // objetos visuais para o mesmo campo, COLUMN_REPEAT_EXAMPLE).
   const columns = tableColumnsOf(original)
+  // Banda de controle novo: declarada, ou a mesma de um controle original (cópia numa camada,
+  // como `foreground`, que a duplicação já aceitava antes da etapa 7).
+  const bands = new Set([...declaredBands(original), ...original.items.flatMap((item) => (REMOVABLE_KEYWORDS.includes(item.keyword.toLowerCase()) ? [bandOf(item) ?? ''] : []))])
   for (const added of addedItems) {
-    if (added.keyword.toLowerCase() !== 'column') continue
     const item = working.items.find((candidate) => candidate.key === added.itemKey)!
+    const band = bandOf(item)
+    if (band === null || !bands.has(band)) return fail(`controle novo (${added.keyword}) fora das bandas do documento`)
+    if (added.keyword.toLowerCase() !== 'column') continue
     const id = columnIdOf(item)
     const field = id === null ? undefined : columns[id - 1]
     if (!field || !field.name) return fail('Column nova sem campo existente em table(...)')
-    if (added.name?.toLowerCase() !== field.name.toLowerCase()) return fail('Column nova com nome diferente do campo')
-    const sameField = working.items.filter((candidate) => candidate.keyword.toLowerCase() === 'column' && columnIdOf(candidate) === id)
-    if (sameField.length > 1) return fail('mais de um objeto visual para o mesmo campo (DP-09)')
+    if (!added.name || !isColumnInstanceName(added.name, field.name)) return fail('Column nova com nome que não é o do campo nem <campo>_N')
   }
 
   // RN-06: cada controle novo tem nome único no documento.
@@ -546,6 +676,17 @@ export function compareTrees(original: SrdTree, working: SrdTree): StructureComp
   }
 
   return { ok: true, report: { values, addedAttrs, removedItems, addedItems } }
+}
+
+/** Mudança de banda aceita: controle desenhado, de uma banda declarada para outra. */
+function bandChangeProblem(original: SrdTree, before: SrdItem, after: SrdItem): string | null {
+  if (!REMOVABLE_KEYWORDS.includes(before.keyword.toLowerCase())) return 'band alterada em instrução que não é controle desenhado'
+  const bands = declaredBands(original)
+  const from = bandOf(before)
+  const to = bandOf(after)
+  if (from === null || !bands.includes(from)) return 'band alterada a partir de camada ou banda não declarada'
+  if (to === null || !bands.includes(to)) return 'band alterada para banda não declarada'
+  return null
 }
 
 function itemDifference(a: SrdItem, b: SrdItem): string | null {

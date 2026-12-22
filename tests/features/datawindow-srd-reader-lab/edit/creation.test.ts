@@ -45,17 +45,18 @@ describe('campos da fonte de dados', () => {
 describe('modelos de criação', () => {
   it('Column: só modelo com estilo edit; editmask e expressões ficam de fora', () => {
     const pick = pickTemplate(document.elements, 'column')
-    expect(pick.ok && pick.element.name).toBe('nome_ficticio')
+    expect(pick.ok && pick.source === 'document' && pick.element.name).toBe('nome_ficticio')
     // Text com ~t (t_aviso) não é modelo; o primeiro limpo é usado.
     const text = pickTemplate(document.elements, 'text')
-    expect(text.ok && text.element.name).toBe('nome_ficticio_t')
+    expect(text.ok && text.source === 'document' && text.element.name).toBe('nome_ficticio_t')
   })
 
-  it('cada tipo do catálogo tem modelo neste documento, menos Line e Rectangle, com o motivo', () => {
-    const missing = CREATABLE.filter((def) => !pickTemplate(document.elements, def.kind).ok).map((def) => def.kind)
-    expect(missing).toEqual(['line', 'rectangle'])
+  it('Line e Rectangle, sem modelo neste documento, caem no modelo sintético com o motivo (etapa 7)', () => {
+    const picks = CREATABLE.map((def) => [def.kind, pickTemplate(document.elements, def.kind)] as const)
+    expect(picks.filter(([, pick]) => !pick.ok)).toEqual([])
+    expect(picks.filter(([, pick]) => pick.ok && pick.source === 'synthetic').map(([kind]) => kind)).toEqual(['line', 'rectangle'])
     const line = pickTemplate(document.elements, 'line')
-    expect(!line.ok && line.reason).toMatch(/não tem um Line/)
+    expect(line.ok && line.source === 'synthetic' && line.fallback).toMatch(/não tem um Line/)
   })
 
   it('sem Column de estilo simples, a criação de Column fica indisponível', () => {
@@ -90,20 +91,25 @@ describe('inserir Column ligada a um campo existente', () => {
     expect(dataFields(reread)[2].usages).toHaveLength(1)
   })
 
-  it('recusa campo já representado (DP-09), campo inexistente e nome em uso', () => {
-    expect(columnCreationProblem(tree, 1)).toMatch(/DP-09/)
+  it('campo já representado ganha outro objeto com nome <campo>_N; nome em uso também; campo inexistente é recusado', () => {
+    // Etapa 7: um segundo objeto visual para o mesmo campo (COLUMN_REPEAT_EXAMPLE).
+    expect(columnCreationProblem(tree, 1)).toBeNull()
     expect(columnCreationProblem(tree, 9)).toMatch(/inexistente/)
-    expect(() => create({ templateKey: template, fieldIndex: 2 })).toThrow(/DP-09/)
+    const repeated = create({ templateKey: template, fieldIndex: 1 })
+    const second = repeated.items.find((item) => item.key === 'n1')!
+    expect([attrRaw(second, 'id'), nameOf(second)]).toEqual(['1', 'nome_ficticio_1'])
+    expect(exportOf(repeated).ok).toBe(true)
     const clash = insertItems(tree, keyOf(tree, 'c_dobro'), [
       { ...tree.items.find((item) => item.key === keyOf(tree, 'c_dobro'))!, key: 'x9', lead: '\r\n' },
     ])
-    const renamed = clash.items.map((item) => (item.key === 'x9' ? writeAttr(item, 'name', 'valor') : item))
-    expect(columnCreationProblem({ items: renamed, tail: clash.tail }, 3)).toMatch(/RN-06/)
+    const renamed = { items: clash.items.map((item) => (item.key === 'x9' ? writeAttr(item, 'name', 'valor') : item)), tail: clash.tail }
+    expect(columnCreationProblem(renamed, 3)).toBeNull()
+    expect(nameOf(create({ templateKey: template, fieldIndex: 3 }, renamed).items.find((item) => item.key === 'n1')!)).toBe('valor_1')
     expect(() => create({ templateKey: template })).toThrow(/precisa de um campo/)
     expect(() => create({ templateKey: keyOf(tree, 'nome_ficticio_t'), fieldIndex: 3 })).toThrow(/só Column/)
   })
 
-  it('a exportação recusa Column nova com campo repetido, inexistente ou nome diferente', () => {
+  it('a exportação recusa Column nova com campo inexistente ou nome que não é do campo', () => {
     const working = create({ templateKey: template, fieldIndex: 3 })
     const tamper = (change: (raw: string) => [string, string]) => {
       const items = working.items.map((item) => {
@@ -113,9 +119,12 @@ describe('inserir Column ligada a um campo existente', () => {
       })
       return compareTrees(tree, { items, tail: working.tail })
     }
-    expect(tamper(() => ['id', '1'])).toMatchObject({ ok: false })
+    // id de outro campo com o nome deste: o nome não é do campo apontado.
+    expect(tamper(() => ['id', '1'])).toMatchObject({ ok: false, reason: expect.stringMatching(/nem <campo>_N/) })
     expect(tamper(() => ['id', '9'])).toMatchObject({ ok: false, reason: expect.stringMatching(/sem campo existente/) })
-    expect(tamper(() => ['name', 'outro'])).toMatchObject({ ok: false, reason: expect.stringMatching(/nome diferente/) })
+    expect(tamper(() => ['name', 'outro'])).toMatchObject({ ok: false, reason: expect.stringMatching(/nem <campo>_N/) })
+    expect(tamper(() => ['name', 'valor_x'])).toMatchObject({ ok: false })
+    expect(tamper(() => ['name', 'valor_2'])).toMatchObject({ ok: true })
   })
 })
 

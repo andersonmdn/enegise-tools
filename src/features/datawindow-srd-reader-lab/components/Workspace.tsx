@@ -31,13 +31,17 @@ import { Dialog } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { downloadBytes } from '../edit/download'
 import type { ExportResult } from '../edit/export'
-import { align, clampDelta, distribute, equalize, layoutProblem, moveAll, placedOf, resizeAll, type AlignEdge, type Axis, type Dimension } from '../edit/layout'
+import { align, clampDelta, distribute, equalize, layoutProblem, moveAll, placedOf, relocate, resizeAll, type AlignEdge, type Axis, type Dimension } from '../edit/layout'
 import { encodeBatch, type BatchField, type FieldModel } from '../edit/properties'
-import { removalImpact, scanReferences } from '../edit/references'
-import { CREATABLE, createDef, inheritedToReview, pickTemplate, type PaletteGroup, type TemplatePick } from '../edit/templates'
+import { outgoingReferences, removalImpact, scanReferences } from '../edit/references'
+import { metricsOf, syntheticItem } from '../edit/synthetic'
+import { CREATABLE, createDef, inheritedToReview, pickColumnTemplate, pickTemplate, type PaletteGroup, type TemplatePick } from '../edit/templates'
 import {
+  bandMoveProblem,
   columnCreationProblem,
   createControl,
+  moveToBand,
+  type BandMove,
   duplicateControls,
   duplicationProblem,
   patchItems,
@@ -63,7 +67,8 @@ import { DiagnosticsPanel } from './DiagnosticsPanel'
 import { DocumentBar } from './DocumentBar'
 import { EditorToolbar } from './EditorToolbar'
 import { ExportDialog } from './ExportDialog'
-import { ExpressionDialog } from './ExpressionDialog'
+import { BandMover } from './BandMover'
+import { ExpressionDialog, type ValueRequest } from './ExpressionDialog'
 import { FieldsPanel } from './FieldsPanel'
 import { FileSummary } from './FileSummary'
 import { LayoutToolbar, type ToolbarAction } from './LayoutToolbar'
@@ -78,11 +83,30 @@ type Loaded = Extract<LabLoad, { status: 'loaded' }>
 type Tab = 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
 type PanelId = 'tree' | 'details'
 type LeftTab = 'tree' | 'fields'
-/** Compute aguardando a expressão: banda e geometria já escolhidas no desenho. */
-interface PendingCompute {
-  readonly templateKey: string
+/**
+ * Controle aguardando um valor obrigatório (expressão do Compute; arquivo do Bitmap sintético):
+ * banda, geometria e modelo já escolhidos no desenho.
+ */
+interface PendingValue {
+  readonly request: ValueRequest
+  readonly kind: CreateKind
+  readonly pick: Extract<TemplatePick, { ok: true }>
   readonly band: string
   readonly geometry: Geometry
+}
+
+/** Tamanho, em pixels CSS a 100%, de um controle criado por clique a partir de modelo sintético. */
+const SYNTHETIC_SIZE: Record<CreateKind, readonly [number, number]> = {
+  text: [80, 16],
+  compute: [80, 16],
+  column: [80, 16],
+  line: [100, 0],
+  rectangle: [60, 40],
+  roundrectangle: [60, 40],
+  ellipse: [40, 40],
+  button: [60, 24],
+  groupbox: [160, 80],
+  bitmap: [32, 32],
 }
 
 /** De onde veio a seleção: define se o desenho e a árvore rolam até o elemento. */
@@ -178,8 +202,10 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   /** Campo de `table(...)` da ferramenta de inserção de Column. */
   const [toolField, setToolField] = useState<number | null>(null)
   const [leftTab, setLeftTab] = useState<LeftTab>('tree')
-  const [pendingCompute, setPendingCompute] = useState<PendingCompute | null>(null)
-  const [computeError, setComputeError] = useState<string | null>(null)
+  const [pending, setPending] = useState<PendingValue | null>(null)
+  const [pendingError, setPendingError] = useState<string | null>(null)
+  /** Controles criados nesta sessão a partir de modelo sintético (sem atributos herdados a revisar). */
+  const [syntheticKeys, setSyntheticKeys] = useState<ReadonlySet<string>>(new Set())
   const [confirmRemove, setConfirmRemove] = useState<{ readonly ids: readonly string[]; readonly warnings: readonly string[] } | null>(null)
   /** Muda ao soltar as setas: teclas mantidas pressionadas formam uma única operação. */
   const [nudgeToken, setNudgeToken] = useState(0)
@@ -199,6 +225,11 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   /** Onde o nome do elemento selecionado é citado (expressões conhecidas); `null` sem nome. */
   const selectedReferences = useMemo(
     () => (selected?.name ? scanReferences(editor.tree, selected.name, new Set([selected.id])) : null),
+    [selected, editor.tree],
+  )
+  /** O que as expressões do elemento selecionado citam (etapa 7). */
+  const selectedOutgoing = useMemo(
+    () => (selected && selected.category === 'control' ? outgoingReferences(editor.tree, selected.id) : null),
     [selected, editor.tree],
   )
   /** Ordem de navegação e do Shift + clique: controles por banda, como no desenho. */
@@ -359,12 +390,19 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     [document],
   )
   const fields = useMemo(() => dataFields(document), [document])
+  // Column para um campo: copia um objeto visual do próprio campo, se houver (etapa 7).
   const fieldProblem = (field: DataField): string | null => {
-    const template = templates.column
+    const template = pickColumnTemplate(document.elements, field.id)
     if (!template.ok) return template.reason
     return columnCreationProblem(editor.tree, field.index)
   }
+  const metrics = useMemo(() => metricsOf((axis, px) => (axis === 'x' ? fromDisplayX(scale, px) : fromDisplayY(scale, px))), [scale])
   const toolFieldName = toolField !== null ? (fields[toolField - 1]?.name ?? `campo ${toolField}`) : null
+  const toolPick: TemplatePick | null = !tool
+    ? null
+    : tool === 'column' && toolField !== null && fields[toolField - 1]
+      ? pickColumnTemplate(document.elements, fields[toolField - 1].id)
+      : templates[tool]
 
   function selectionProblem(check: (element: LabElement) => string | null): string | null {
     if (selectedElements.length === 0) return 'selecione um ou mais controles'
@@ -438,51 +476,116 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     setToolField(kind === 'column' ? field : null)
   }
 
+  /** Geometria de referência do modelo: a do controle do arquivo ou o tamanho padrão do sintético. */
+  function baseGeometry(pick: Extract<TemplatePick, { ok: true }>, kind: CreateKind): Geometry | null {
+    if (pick.source === 'document') return pick.element.geometry
+    const [w, h] = SYNTHETIC_SIZE[kind]
+    if (kind === 'line') return { kind: 'line', x1: 0, y1: 0, x2: Math.round(fromDisplayX(scale, w)), y2: 0 }
+    return { kind: 'box', x: 0, y: 0, width: Math.max(1, Math.round(fromDisplayX(scale, w))), height: Math.max(1, Math.round(fromDisplayY(scale, h))) }
+  }
+
+  function templateSpec(pick: Extract<TemplatePick, { ok: true }>) {
+    return pick.source === 'document'
+      ? { templateKey: pick.element.id, synthetic: null }
+      : { templateKey: '', synthetic: syntheticItem(pick.kind, metrics, 'modelo-sintetico') }
+  }
+
   function create(kind: CreateKind, bandId: string, shape: CreateShape) {
-    const pick = templates[kind]
-    if (!pick.ok || !pick.element.geometry) return
-    const template = pick.element
-    const geometry = shapeGeometry(template.geometry!, shape)
-    const label = createDef(kind).label
     const fieldIndex = kind === 'column' ? toolField : null
+    const field = fieldIndex !== null ? fields[fieldIndex - 1] : undefined
+    const pick = kind === 'column' && field ? pickColumnTemplate(document.elements, field.id) : templates[kind]
+    if (!pick.ok) return
+    const base = baseGeometry(pick, kind)
+    if (!base) return
+    const geometry = shapeGeometry(base, shape)
     chooseTool(null)
-    // Compute: a expressão é pedida antes de criar; nada entra no documento sem ela.
-    if (kind === 'compute') {
-      setComputeError(null)
-      setPendingCompute({ templateKey: template.id, band: bandId, geometry })
+    // Compute (expressão) e Bitmap sintético (arquivo): o valor é pedido antes; nada entra no documento sem ele.
+    if (kind === 'compute' || (kind === 'bitmap' && pick.source === 'synthetic')) {
+      setPendingError(null)
+      setPending({ request: kind === 'compute' ? 'expression' : 'filename', kind, pick, band: bandId, geometry })
       return
     }
     if (kind === 'column' && fieldIndex === null) return
-    const [key] = editor.peekKeys(1)
-    const historyLabel = kind === 'column' ? `Inserir Column ${fields[fieldIndex! - 1]?.name ?? ''}`.trim() : `Criar ${label}`
-    const outcome = run(historyLabel, (tree, mint) =>
-      createControl(tree, { templateKey: template.id, band: bandId, geometry, text: createDef(kind).initialText, fieldIndex }, mint()),
-    )
-    if (!outcome.ok) return
-    setSelection(single(key))
-    setTab('properties')
-    note(
-      kind === 'column'
-        ? `Column criada para o campo, a partir de ${elementTitle(template)}; table(...) não mudou`
-        : `${label} criado a partir de ${elementTitle(template)} (modelo do próprio arquivo)`,
-    )
+    commitCreate(kind, pick, bandId, geometry, { fieldIndex })
   }
 
-  function confirmCompute(expression: string) {
-    if (!pendingCompute) return
+  /** Cria o controle numa operação; devolve o motivo da recusa, ou `null`. */
+  function commitCreate(
+    kind: CreateKind,
+    pick: Extract<TemplatePick, { ok: true }>,
+    band: string,
+    geometry: Geometry,
+    extra: { fieldIndex?: number | null; expression?: string | null; filename?: string | null },
+  ): string | null {
+    const label = createDef(kind).label
     const [key] = editor.peekKeys(1)
-    const spec = pendingCompute
-    const outcome = editor.apply('Criar Compute', (tree, mint) =>
-      createControl(tree, { templateKey: spec.templateKey, band: spec.band, geometry: spec.geometry, text: null, expression }, mint()),
-    )
-    if (!outcome.ok) {
-      setComputeError(`Recusado: ${outcome.error}`)
-      return
-    }
-    setPendingCompute(null)
+    const fieldName = extra.fieldIndex ? (fields[extra.fieldIndex - 1]?.name ?? '') : ''
+    const repeated = kind === 'column' && extra.fieldIndex ? (fields[extra.fieldIndex - 1]?.usages.length ?? 0) > 0 : false
+    const historyLabel = kind === 'column' ? `Inserir Column ${fieldName}`.trim() : `Criar ${label}`
+    const spec = { ...templateSpec(pick), band, geometry, text: createDef(kind).initialText, ...extra }
+    const outcome = (pending ? editor.apply : run)(historyLabel, (tree, mint) => createControl(tree, spec, mint()))
+    if (!outcome.ok) return outcome.error
+    if (pick.source === 'synthetic') setSyntheticKeys((current) => new Set([...current, key]))
     setSelection(single(key))
     setTab('properties')
-    note('Compute criado; a expressão foi gravada como texto, sem avaliação')
+    const source = pick.source === 'document' ? `${elementTitle(pick.element)} (modelo do próprio arquivo)` : 'modelo sintético do laboratório'
+    if (kind === 'column') {
+      note(
+        repeated
+          ? `Outro objeto visual do campo criado a partir de ${source}, com nome próprio; table(...) não mudou`
+          : `Column criada para o campo, a partir de ${source}; table(...) não mudou`,
+      )
+    } else if (kind === 'compute') note(`Compute criado a partir de ${source}; a expressão foi gravada como texto, sem avaliação`)
+    else note(`${label} criado a partir de ${source}`)
+    return null
+  }
+
+  function confirmPending(value: string) {
+    if (!pending) return
+    const extra = pending.request === 'expression' ? { expression: value } : { filename: value }
+    const problem = commitCreate(pending.kind, pending.pick, pending.band, pending.geometry, extra)
+    if (problem) {
+      setPendingError(`Recusado: ${problem}`)
+      return
+    }
+    setPending(null)
+  }
+
+  // ── Mudar de banda (etapa 7) ─────────────────────────────────────────────────
+  const bandOptions = useMemo(() => document.bands.map((band) => ({ id: band.id, label: band.label })), [document])
+  const bandProblem = selectionProblem((element) => {
+    const item = itemsByKey.get(element.id)
+    if (!item) return 'coluna da fonte de dados não é um controle'
+    return bandMoveProblem(editor.tree, item, element.band ?? '')
+  })
+  const commonBand = new Set(selectedElements.map((element) => element.band?.toLowerCase() ?? null))
+  const currentBand = commonBand.size === 1 ? [...commonBand][0] : null
+
+  /** Grava banda e posição na banda nova; uma entrada do histórico. */
+  function applyBandMove(changes: ReadonlyMap<string, Geometry>, bandId: string) {
+    const moves = new Map<string, BandMove>([...changes].map(([id, geometry]) => [id, { band: bandId, geometry }]))
+    if (moves.size === 0) return
+    const label = bandOptions.find((band) => band.id === bandId)?.label ?? bandId
+    const subject = moves.size === 1 ? elementTitle(elementsById.get([...moves.keys()][0])!) : `${moves.size} controles`
+    const outcome = run(`Mudar ${subject} para ${label}`, (tree) => moveToBand(tree, moves))
+    if (outcome.ok) note(`${subject} na banda ${label}: nome, identidade e referências preservados (Ctrl+Z desfaz)`)
+  }
+
+  /** Pelo painel: mantém X e Y, encaixando cada grupo de origem dentro da banda de destino. */
+  function moveSelectionToBand(bandId: string) {
+    if (bandProblem) {
+      note(`Mudar de banda indisponível: ${bandProblem}`, 'warning')
+      return
+    }
+    const height = bandHeights.get(bandId) ?? 0
+    const changes = new Map<string, Geometry>()
+    const bySource = new Map<string, typeof placed>()
+    for (const item of placed) bySource.set(item.band, [...(bySource.get(item.band) ?? []), item])
+    for (const [source, items] of bySource) {
+      if (source === bandId) continue
+      for (const [id, geometry] of relocate(items, 0, 0, height)) changes.set(id, geometry)
+    }
+    applyBandMove(changes, bandId)
   }
 
   function nudge(event: KeyboardEvent, direction: readonly [number, number]) {
@@ -584,7 +687,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
           id: 'tool-column',
           label: 'Inserir Column',
           icon: CREATE_ICONS.column,
-          unavailable: fields.length === 0 ? 'o documento não tem campos em table(...)' : pick.ok ? null : pick.reason,
+          // A disponibilidade real é por campo (modelo do próprio campo ou geral), na lista de campos.
+          unavailable: fields.length === 0 ? 'o documento não tem campos em table(...)' : null,
           pressed: tool === 'column',
           onClick: () => {
             setLeftTab('fields')
@@ -728,9 +832,9 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         )}
 
         <section aria-label="Visualização do DataWindow" className="flex min-w-0 flex-1 flex-col">
-          {tool && templates[tool].ok && (
+          {tool && toolPick?.ok && (
             <p role="note" className="shrink-0 border-b bg-accent/10 px-3 py-1.5 text-sm text-ink">
-              <ToolNote kind={tool} template={(templates[tool] as Extract<TemplatePick, { ok: true }>).element} fieldName={toolFieldName} />
+              <ToolNote kind={tool} pick={toolPick} fieldName={toolFieldName} />
             </p>
           )}
           {!tool && selected && selectedElements.length === 1 && <Absence element={selected} />}
@@ -757,6 +861,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
               onSelectArea={(ids, additive) => setSelection((current) => areaSelection(current, ids, additive))}
               onGeometries={(changes, label) => applyGeometries(changes, label)}
               onCreate={create}
+              onMoveToBand={applyBandMove}
             />
           </div>
         </section>
@@ -781,6 +886,9 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
               ))}
             </div>
             <div role="tabpanel" aria-label={tabs.find((item) => item.id === tab)!.label} className="min-h-0 flex-1 overflow-auto">
+              {tab === 'properties' && selectedElements.length > 0 && selectedElements.every((element) => element.category === 'control') && (
+                <BandMover bands={bandOptions} current={currentBand} problem={bandProblem} count={selectedElements.length} onMove={moveSelectionToBand} />
+              )}
               {tab === 'properties' &&
                 (selectedElements.length > 1 ? (
                   <BatchPropertiesPanel elements={selectedElements} onApply={applyBatch} onSelectOne={(id) => select(id, 'outside')} />
@@ -811,8 +919,10 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                       onInsert={insertAttr}
                       onRemoveAdded={removeAddedAttr}
                       references={selectedReferences}
+                      outgoing={selectedOutgoing}
                       field={selected ? fieldOfColumn(fields, selected) : null}
-                      inherited={selected && editor.isNew(selected.id) ? inheritedToReview(selected) : []}
+                      inherited={selected && editor.isNew(selected.id) && !syntheticKeys.has(selected.id) ? inheritedToReview(selected) : []}
+                      synthetic={selected ? syntheticKeys.has(selected.id) : false}
                     />
                   </>
                 ))}
@@ -853,26 +963,31 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         onCancel={() => setConfirmRemove(null)}
       />
       <ExpressionDialog
-        open={pendingCompute !== null}
-        band={pendingCompute?.band ?? null}
-        error={computeError}
-        onConfirm={confirmCompute}
-        onCancel={() => setPendingCompute(null)}
+        open={pending !== null}
+        request={pending?.request}
+        band={pending?.band ?? null}
+        error={pendingError}
+        onConfirm={confirmPending}
+        onCancel={() => setPending(null)}
       />
     </div>
   )
 }
 
 /** Instrução da ferramenta de criação ativa, sobre o desenho. */
-function ToolNote({ kind, template, fieldName }: { kind: CreateKind; template: LabElement; fieldName: string | null }) {
-  const source = `${elementTitle(template)} (modelo do próprio arquivo)`
+function ToolNote({ kind, pick, fieldName }: { kind: CreateKind; pick: Extract<TemplatePick, { ok: true }>; fieldName: string | null }) {
+  const source =
+    pick.source === 'document'
+      ? `${elementTitle(pick.element)} (modelo do próprio arquivo)`
+      : `o modelo sintético do laboratório (o arquivo não tem modelo utilizável: ${pick.fallback})`
   if (kind === 'column') {
-    return <>Inserir Column {fieldName}: clique ou arraste numa banda. Copia os atributos de {source}, com o id e o nome do campo. Esc cancela.</>
+    return <>Inserir Column {fieldName}: clique ou arraste numa banda. Copia os atributos de {source}, com o id do campo e nome próprio. Esc cancela.</>
   }
+  const asks = kind === 'compute' ? '; a expressão é pedida em seguida' : kind === 'bitmap' && pick.source === 'synthetic' ? '; o arquivo da imagem é pedido em seguida' : ''
   return (
     <>
       Criar {createDef(kind).label}: clique ou arraste numa banda. O controle copia os atributos de {source}
-      {kind === 'compute' ? '; a expressão é pedida em seguida' : ''}. Esc cancela.
+      {asks}. Esc cancela.
     </>
   )
 }

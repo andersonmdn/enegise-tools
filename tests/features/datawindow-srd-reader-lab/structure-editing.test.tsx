@@ -81,10 +81,10 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
     expect(fields.getByText('id 3 · decimal(2)')).toBeInTheDocument()
     expect(fields.getAllByText('Não usado no layout')).toHaveLength(2)
 
-    // Campo já representado: um segundo objeto depende de DP-09.
-    const used = fields.getByRole('button', { name: 'Inserir nome_ficticio no layout' })
-    expect(used).toHaveAttribute('aria-disabled', 'true')
-    expect(used.title).toMatch(/DP-09/)
+    // Etapa 7: campo já representado aceita outro objeto visual.
+    const used = fields.getByRole('button', { name: 'Inserir outro objeto de nome_ficticio no layout' })
+    expect(used).not.toHaveAttribute('aria-disabled')
+    expect(fields.getAllByTestId('field-usage-count').map((node) => node.textContent?.split(' ')[0])).toEqual(['1×', '1×', '0×', '0×'])
 
     await user.click(fields.getByRole('button', { name: 'Inserir valor no layout' }))
     expect(screen.getByRole('note')).toHaveTextContent(/Inserir Column valor/)
@@ -100,8 +100,8 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
     await setField(user, 'Formato', '#,##0.00')
     await setField(user, 'Ordem de tabulação (tabsequence)', '30')
 
-    // O campo passa a constar como usado, e a inserção fica indisponível.
-    expect(within(side().getByRole('region', { name: 'Campos da fonte de dados' })).getByRole('button', { name: 'Inserir valor no layout' })).toHaveAttribute('aria-disabled', 'true')
+    // O campo passa a constar como usado (1 objeto), e a inserção oferece outro objeto.
+    expect(within(side().getByRole('region', { name: 'Campos da fonte de dados' })).getByRole('button', { name: 'Inserir outro objeto de valor no layout' })).not.toHaveAttribute('aria-disabled')
 
     // Undo: tabsequence, formato e a Column; Redo devolve tudo.
     await user.click(undo())
@@ -167,8 +167,8 @@ describe('Cenário C: controles adicionais pela paleta', () => {
   it('cria Button e Ellipse a partir de modelos do arquivo, edita, exporta e reimporta', async () => {
     render(<SrdReaderLabPage />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
-    // Sem modelo no arquivo, Line e Rectangle explicam o motivo.
-    expect(layoutBar().getByRole('button', { name: 'Criar Line' })).toHaveAttribute('aria-disabled', 'true')
+    // Sem modelo no arquivo, Line usa o modelo sintético (etapa 7).
+    expect(layoutBar().getByRole('button', { name: 'Criar Line' })).not.toHaveAttribute('aria-disabled')
 
     await user.click(layoutBar().getByRole('button', { name: 'Criar Button' }))
     clickPaper(100, 10)

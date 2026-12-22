@@ -189,3 +189,32 @@ export function resizeAll(items: readonly Placed[], handle: Handle, dx: number, 
   }
   return out
 }
+
+/**
+ * Etapa 7, mudança de banda: desloca o grupo de (dx, dy) e o encaixa na banda de destino, com
+ * `targetHeight` unidades nativas de altura. Mantém as distâncias relativas; o grupo é empurrado
+ * para dentro (X e Y nunca negativos; a base não passa do fim da banda, salvo se o grupo for mais
+ * alto que ela, quando fica encostado no topo). Coordenadas em inteiros nativos.
+ */
+export function relocate(items: readonly Placed[], dx: number, dy: number, targetHeight: number): Map<string, Geometry> {
+  const out = new Map<string, Geometry>()
+  if (items.length === 0) return out
+  const boxes = items.map((item) => boundsOf(translate(item.geometry, dx, dy)))
+  const left = Math.min(...boxes.map((box) => box.x))
+  const top = Math.min(...boxes.map((box) => box.y))
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height))
+  const shiftX = left < 0 ? -left : 0
+  let shiftY = bottom > targetHeight ? targetHeight - bottom : 0
+  if (top + shiftY < 0) shiftY = -top
+  for (const item of items) {
+    const moved = translate(item.geometry, dx + shiftX, dy + shiftY)
+    out.set(item.id, roundGeometry(moved))
+  }
+  return out
+}
+
+function roundGeometry(geometry: Geometry): Geometry {
+  return geometry.kind === 'box'
+    ? { ...geometry, x: Math.round(geometry.x), y: Math.round(geometry.y) }
+    : { kind: 'line', x1: Math.round(geometry.x1), y1: Math.round(geometry.y1), x2: Math.round(geometry.x2), y2: Math.round(geometry.y2) }
+}

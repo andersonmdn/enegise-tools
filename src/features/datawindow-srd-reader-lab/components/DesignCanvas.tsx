@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { clampDelta, moveAll, placedOf, resizeAll, type Handle, type Placed } from '../edit/layout'
+import { clampDelta, moveAll, placedOf, relocate, resizeAll, type Handle, type Placed } from '../edit/layout'
 import { elementTitle } from '../model/labels'
 import type { Geometry, LabBand, LabDocument, LabElement } from '../model/types'
 import { findAttr, integerAttr } from '../model/values'
+import { cssBorderStyle, cssFill, shapeLook, svgDashArray } from '../rendering/shapes'
 import { fromDisplayX, fromDisplayY, toDisplayFontSize, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
 import { bandHeight, isMovable, selectModeOf, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
 import { GUTTER } from './zoom'
@@ -65,6 +66,11 @@ interface DesignCanvasProps {
   /** Nova geometria dos controles, em unidades do SRD; uma operação só. */
   onGeometries: (changes: ReadonlyMap<string, Geometry>, label: string) => void
   onCreate: (kind: CreateKind, bandId: string, shape: CreateShape) => void
+  /**
+   * Etapa 7: arraste solto em outra banda. Geometria já relativa à banda de destino, em unidades
+   * nativas; quem recebe grava banda e posição numa operação só.
+   */
+  onMoveToBand: (changes: ReadonlyMap<string, Geometry>, bandId: string) => void
 }
 
 interface Rect {
@@ -81,16 +87,20 @@ type Gesture =
       readonly base: readonly Placed[]
       readonly startX: number
       readonly startY: number
+      /** Banda sob o ponteiro no início do gesto: o arraste muda de banda só quando o ponteiro sai dela. */
+      readonly startBand: number
       active: boolean
     }
   | { readonly type: 'area'; readonly x: number; readonly y: number; readonly additive: boolean; active: boolean }
   | { readonly type: 'create'; readonly kind: CreateKind; readonly band: number; readonly x: number; readonly y: number; active: boolean }
 
 export function DesignCanvas(props: DesignCanvasProps) {
-  const { document, elementsById, width, scale, zoom, showGrid, selectedIds, primaryId, tool, onSelect, onSelectArea, onGeometries, onCreate } = props
+  const { document, elementsById, width, scale, zoom, showGrid, selectedIds, primaryId, tool, onSelect, onSelectArea, onGeometries, onCreate, onMoveToBand } = props
   const paperRef = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<ReadonlyMap<string, Geometry> | null>(null)
   const [band, setBand] = useState<(Rect & { readonly kind: 'area' | 'create' }) | null>(null)
+  /** Banda de destino destacada durante um arraste que muda de banda. */
+  const [dropBand, setDropBand] = useState<string | null>(null)
   const gesture = useRef<Gesture | null>(null)
   const pointerHandled = useRef(false)
   const heights = document.bands.map((item) => bandHeight(item, elementsById))
@@ -147,6 +157,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       gesture.current = null
       setPreview(null)
       setBand(null)
+      setDropBand(null)
     }
     const cancel = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -156,6 +167,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       gesture.current = null
       setPreview(null)
       setBand(null)
+      setDropBand(null)
     }
     globalThis.addEventListener('pointermove', move)
     globalThis.addEventListener('pointerup', end)
@@ -176,6 +188,29 @@ export function DesignCanvas(props: DesignCanvasProps) {
     return moveAll(current.base, cx, cy)
   }
 
+  /**
+   * Banda sob o ponteiro, quando é outra que não a dos controles arrastados (todos precisam estar
+   * na mesma banda declarada); `null` = o arraste fica na banda de origem.
+   */
+  function targetBand(current: Extract<Gesture, { type: 'move' | 'resize' }>, event: { clientX: number; clientY: number }) {
+    const source = new Set(current.base.map((item) => item.band))
+    if (source.size !== 1) return null
+    const sourceIndex = document.bands.findIndex((item) => item.id === current.base[0].band)
+    const index = bandAt(local(event)[1])
+    if (sourceIndex < 0 || index < 0 || index === sourceIndex || index === current.startBand) return null
+    return { id: document.bands[index].id, index, sourceIndex }
+  }
+
+  /** Geometria na banda de destino: o deslocamento do gesto menos a distância entre os topos das bandas. */
+  function crossBand(
+    current: Extract<Gesture, { type: 'move' | 'resize' }>,
+    event: { clientX: number; clientY: number },
+    target: { index: number; sourceIndex: number },
+  ) {
+    const [dx, dy] = nativeDelta(current, event)
+    return relocate(current.base, dx, dy + tops[target.sourceIndex] - tops[target.index], heights[target.index])
+  }
+
   /** `onClickOnly`: chamado se o ponteiro for solto sem arrastar. */
   function startTransform(event: ReactPointerEvent, element: LabElement, handle: Handle | null, onClickOnly?: () => void) {
     if (event.button !== 0 || !isMovable(element)) return
@@ -183,7 +218,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const ids = selectedIds.has(element.id) ? [...selectedIds] : [element.id]
     const base = placedOf(ids.map((id) => elementsById.get(id)).filter((item): item is LabElement => !!item && isMovable(item)))
     if (base.length === 0) return
-    gesture.current = { type: handle ? 'resize' : 'move', handle, base, startX: event.clientX, startY: event.clientY, active: false }
+    gesture.current = { type: handle ? 'resize' : 'move', handle, base, startX: event.clientX, startY: event.clientY, startBand: bandAt(local(event)[1]), active: false }
     track(
       (moveEvent) => {
         const current = gesture.current
@@ -191,11 +226,17 @@ export function DesignCanvas(props: DesignCanvasProps) {
         if (!current.active && !beyond(moveEvent.clientX - current.startX, moveEvent.clientY - current.startY)) return
         current.active = true
         setPreview(transformAll(current, moveEvent))
+        if (current.type === 'move') setDropBand(targetBand(current, moveEvent)?.id ?? null)
       },
       (endEvent, active) => {
         const current = gesture.current
         if (!active) onClickOnly?.()
         if (!active || !current || current.type === 'area' || current.type === 'create') return
+        const target = current.type === 'move' ? targetBand(current, endEvent) : null
+        if (target) {
+          onMoveToBand(crossBand(current, endEvent, target), target.id)
+          return
+        }
         const changes = transformAll(current, endEvent)
         if (changes.size > 0) onGeometries(changes, current.type === 'move' ? 'Mover' : 'Redimensionar')
       },
@@ -361,6 +402,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
               multiple={multiple}
               tabStop={tabStop}
               preview={preview}
+              dropTarget={dropBand === item.id}
               tool={tool}
               onPointerDown={onControlPointerDown}
               onClick={onControlClick}
@@ -419,6 +461,8 @@ interface BandAreaProps {
   multiple: boolean
   tabStop: string | null
   preview: ReadonlyMap<string, Geometry> | null
+  /** Destino de um arraste que muda de banda. */
+  dropTarget: boolean
   tool: CreateKind | null
   onPointerDown: (event: ReactPointerEvent, element: LabElement) => void
   onClick: (event: ReactMouseEvent, element: LabElement) => void
@@ -427,14 +471,19 @@ interface BandAreaProps {
 }
 
 function BandArea(props: BandAreaProps) {
-  const { band, top, height, scale, zoom, elementsById, selectedIds, primaryId, multiple, tabStop, preview } = props
+  const { band, top, height, scale, zoom, elementsById, selectedIds, primaryId, multiple, tabStop, preview, dropTarget } = props
   const elements = band.elementIds.map((id) => elementsById.get(id)).filter((e): e is LabElement => !!e && e.geometry !== null)
   const selected = band.sourceId !== null && selectedIds.has(band.sourceId)
   const scaledHeight = toDisplayY(scale, height) * zoom
   const sx = (value: number) => toDisplayX(scale, value) * zoom
   const sy = (value: number) => toDisplayY(scale, value) * zoom
   return (
-    <div data-band={band.id} className="absolute inset-x-0 overflow-hidden" style={{ top, height: scaledHeight }}>
+    <div data-band={band.id} data-drop-target={dropTarget || undefined} className="absolute inset-x-0 overflow-hidden" style={{ top, height: scaledHeight }}>
+      {dropTarget && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-[4] bg-accent/10" style={{ boxShadow: `inset 0 0 0 2px ${PAPER.accent}` }}>
+          <span className="absolute right-1 top-0.5 rounded bg-white/90 px-1 text-[10px] text-ink">Soltar em {band.label}</span>
+        </div>
+      )}
       <div
         aria-hidden
         className={cn('pointer-events-none absolute inset-0', selected && 'bg-accent/[0.07]')}
@@ -449,15 +498,19 @@ function BandArea(props: BandAreaProps) {
           if (geometry.kind !== 'line') return null
           const isSelected = selectedIds.has(element.id)
           const stroke = strokeWidth(element, scale, zoom)
+          const look = shapeLook(element)
           return (
             <line
               key={element.id}
+              data-shape-line={element.id}
               x1={sx(geometry.x1)}
               y1={sy(geometry.y1)}
               x2={sx(geometry.x2)}
               y2={sy(geometry.y2)}
-              stroke={isSelected ? PAPER.accent : PAPER.ink}
+              stroke={isSelected ? PAPER.accent : (look.stroke ?? PAPER.ink)}
               strokeWidth={isSelected ? Math.max(stroke, 2) : stroke}
+              strokeDasharray={svgDashArray(look.dash, stroke)}
+              strokeOpacity={look.dash === 'none' && !isSelected ? 0.25 : undefined}
             />
           )
         })}
@@ -542,7 +595,7 @@ function ControlView({ element, geometry, scale, zoom, selected, primary, multip
       )}
       style={{ left: toDisplayX(scale, box.x) * zoom - padX, top: toDisplayY(scale, box.y) * zoom - padY, width: w + padX * 2, height: h + padY * 2, padding: `${padY}px ${padX}px` }}
     >
-      <span className="relative flex h-full w-full overflow-hidden" style={shapeStyle(element, font.px * zoom, strokeWidth(element, scale, zoom))}>
+      <span className="relative flex h-full w-full overflow-hidden" data-shape={isShape(element) ? element.control! : undefined} style={shapeStyle(element, font.px * zoom, strokeWidth(element, scale, zoom), cornerRadius(element, scale, zoom))}>
         <ControlContent element={element} />
       </span>
       <span
@@ -591,7 +644,7 @@ function strokeWidth(element: LabElement, scale: UnitScale, zoom: number): numbe
  * `font.family` e `font.charset` não são aplicados. A fonte do navegador pode ter métricas
  * diferentes das do Windows: o tamanho é fiel à unidade, não ao desenho de cada letra.
  */
-function shapeStyle(element: LabElement, fontPx: number, stroke: number): CSSProperties {
+function shapeStyle(element: LabElement, fontPx: number, stroke: number, corner: string | null): CSSProperties {
   const face = findAttr(element.attrs, 'font.face')
   const weight = integerAttr(element.attrs, 'font.weight')
   const flag = (name: string) => integerAttr(element.attrs, name).status === 'ok' && findAttr(element.attrs, name)?.value !== '0'
@@ -605,7 +658,11 @@ function shapeStyle(element: LabElement, fontPx: number, stroke: number): CSSPro
     alignItems: 'center',
   }
   const edge = `1px solid ${PAPER.edge}`
-  const pen = `${stroke}px solid ${PAPER.ink}`
+  // Formas: traço, estilo e preenchimento aproximados pelos atributos (rendering/shapes.ts, V-04 pendente).
+  const look = shapeLook(element)
+  const penStyle = cssBorderStyle(look.dash)
+  const pen = penStyle === 'none' ? `1px dotted ${PAPER.edge}` : `${stroke}px ${penStyle} ${look.stroke ?? PAPER.ink}`
+  const fill = cssFill(look.fill)
   if (element.category === 'unrepresented') {
     return { ...font, justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
   }
@@ -615,11 +672,11 @@ function shapeStyle(element: LabElement, fontPx: number, stroke: number): CSSPro
     case 'compute':
       return { ...font, border: `1px dashed ${PAPER.edge}`, paddingInline: 2, fontFamily: font.fontFamily ?? 'ui-monospace, monospace' }
     case 'rectangle':
-      return { border: pen }
+      return { border: pen, background: fill }
     case 'roundrectangle':
-      return { border: pen, borderRadius: 6 }
+      return { border: pen, background: fill, borderRadius: corner ?? 6 }
     case 'ellipse':
-      return { border: pen, borderRadius: '50%' }
+      return { border: pen, background: fill, borderRadius: '50%' }
     case 'bitmap':
       return { ...font, justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint }
     case 'button':
@@ -631,6 +688,22 @@ function shapeStyle(element: LabElement, fontPx: number, stroke: number): CSSPro
     default:
       return font
   }
+}
+
+/**
+ * Raio dos cantos do RoundRectangle: `ellipsewidth` e `ellipseheight` convertidos como medidas
+ * nativas de cada eixo (aproximação: o PowerBuilder pode desenhar o arco de outra forma).
+ */
+function cornerRadius(element: LabElement, scale: UnitScale, zoom: number): string | null {
+  if (element.control !== 'roundrectangle') return null
+  const width = integerAttr(element.attrs, 'ellipsewidth')
+  const height = integerAttr(element.attrs, 'ellipseheight')
+  if (width.status !== 'ok' || height.status !== 'ok') return null
+  return `${Math.max(0, toDisplayX(scale, width.value) * zoom)}px / ${Math.max(0, toDisplayY(scale, height.value) * zoom)}px`
+}
+
+function isShape(element: LabElement): boolean {
+  return ['line', 'rectangle', 'roundrectangle', 'ellipse'].includes(element.control ?? '')
 }
 
 /** Formas geométricas não mostram texto: o tamanho da fonte não se aplica a elas. */
