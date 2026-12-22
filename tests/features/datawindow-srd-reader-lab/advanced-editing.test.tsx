@@ -450,12 +450,13 @@ describe('Cenário F: criação de controles', () => {
     expect(control('Linha l_base_1')).toBeInTheDocument()
   })
 
-  it('sem modelo do tipo no arquivo, a criação fica indisponível com o motivo', async () => {
+  it('sem modelo do tipo no arquivo e sem modelo sintético (Button), a criação fica indisponível com o motivo', async () => {
     render(<SrdReaderLabPage />)
-    const withoutLine = LAYOUT_SRD.split('\r\n').filter((line) => !line.startsWith('line(')).join('\r\n')
-    await open(utf16(withoutLine, 'le'))
-    const button = layoutBar().getByRole('button', { name: 'Criar Line' })
+    await open(utf16(LAYOUT_SRD, 'le'))
+    const button = layoutBar().getByRole('button', { name: 'Criar Button' })
     expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button.title).toMatch(/modelo/)
+    // Line sem modelo no arquivo usa o modelo sintético (etapa 7).
+    expect(layoutBar().getByRole('button', { name: 'Criar Line' })).not.toHaveAttribute('aria-disabled')
   })
 })

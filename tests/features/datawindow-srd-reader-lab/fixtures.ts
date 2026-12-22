@@ -164,3 +164,66 @@ export const STRUCTURE_SRD = STRUCTURE_SRD_LINES.join('\r\n')
 
 /** Trecho de `table(...)` do documento acima, para conferir que nunca muda. */
 export const STRUCTURE_TABLE = STRUCTURE_SRD_LINES.slice(7, 12).join('\r\n')
+
+/**
+ * Documento fictício da etapa 7 (Columns repetidas, Compute, formas, imagem e bandas), em
+ * `units=1`. Reproduz só a **forma** das estruturas observadas numa DW real de referência, com
+ * nomes, valores e expressões inventados. Cada linha cobre um caso:
+ * - `situacao` (id=2) tem dois objetos visuais: `situacao` (estilo checkbox, com format) e
+ *   `situacao_1` (estilo edit), na mesma banda, com posições e atributos próprios;
+ * - `complemento` (id=3) não tem objeto visual;
+ * - c_soma cita o campo codigo; c_dobro cita c_soma (Compute que cita Compute);
+ * - t_info cita `situacao_1.visible` numa expressão (propriedade do objeto repetido);
+ * - Line tracejada e colorida, Rectangle sólido, RoundRectangle com raio, Ellipse transparente;
+ * - p_externa aponta para um arquivo por caminho absoluto; p_codificada tem `$$HEX$$` no
+ *   filename (forma só para provar a preservação: não é imagem real);
+ * - group com level 1: bandas header.1 e trailer.1 disponíveis para mudar de banda.
+ */
+export const REPEAT_SRD_LINES = [
+  '$PBExportHeader$d_repeticao_ficticia.srd',
+  'release 22;',
+  'datawindow(units=1 timer_interval=0 color=16777215 processing=0 )',
+  'header(height=40 color="536870912" )',
+  'summary(height=30 color="536870912" )',
+  'footer(height=20 color="536870912" )',
+  'detail(height=120 color="536870912" )',
+  'table(column=(type=long updatewhereclause=yes name=codigo dbname="registro_ficticio.codigo" )',
+  ' column=(type=char(1) updatewhereclause=yes name=situacao dbname="registro_ficticio.situacao" )',
+  ' column=(type=char(40) updatewhereclause=yes name=complemento dbname="registro_ficticio.complemento" )',
+  ' retrieve="SELECT codigo, situacao, complemento FROM registro_ficticio" )',
+  'group(level=1 header.height=20 trailer.height=16 by=("codigo" ) header.color="536870912" trailer.color="536870912" )',
+  'text(band=header alignment="0" text="Registro" border="0" color="0" x="10" y="8" height="16" width="120" font.face="Arial" font.height="-10" font.weight="400" name=t_titulo visible="1" )',
+  'column(band=detail id=1 alignment="1" tabsequence=10 border="0" color="0" x="10" y="4" height="16" width="60" format="[general]" name=codigo visible="1" edit.limit=0 edit.case=any edit.autoselect=yes font.face="Arial" font.height="-10" font.weight="400" )',
+  'column(band=detail id=2 alignment="0" tabsequence=20 border="0" color="0" x="80" y="4" height="16" width="80" format="[general]" name=situacao visible="1" checkbox.text="Ativo" checkbox.on="S" checkbox.off="N" checkbox.scale=no checkbox.threed=yes font.face="Arial" font.height="-10" font.weight="400" )',
+  'column(band=detail id=2 alignment="0" tabsequence=30 border="0" color="0" x="170" y="4" height="16" width="40" name=situacao_1 visible="1" edit.limit=1 edit.case=upper edit.autoselect=yes font.face="Arial" font.height="-10" font.weight="700" )',
+  'text(band=detail alignment="0" text="Info" border="0" color="0~tif(situacao_1.visible = 1, 0, 255)" x="10" y="30" height="16" width="60" font.face="Arial" font.height="-10" font.weight="400" name=t_info visible="1" )',
+  'line(band=detail x1="0" y1="60" x2="300" y2="60" name=l_traco visible="1" pen.style="1" pen.width="2" pen.color="255" background.mode="1" background.color="16777215" )',
+  'rectangle(band=detail x="220" y="4" height="40" width="60" name=r_bloco visible="1" brush.hatch="6" brush.color="65280" pen.style="0" pen.width="1" pen.color="0" background.mode="1" background.color="16777215" )',
+  'roundrectangle(band=detail ellipseheight="12" ellipsewidth="16" x="290" y="4" height="40" width="60" name=rr_moldura visible="1" brush.hatch="7" brush.color="16777215" pen.style="0" pen.width="1" pen.color="8421504" background.mode="1" background.color="16777215" )',
+  'ellipse(band=detail x="360" y="4" height="40" width="40" name=oval_marca visible="1" brush.hatch="7" brush.color="0" pen.style="2" pen.width="1" pen.color="0" background.mode="1" background.color="16777215" )',
+  'bitmap(band=header filename="C:\\imagens_ficticias\\logo_ficticio.png" x="300" y="4" height="32" width="32" border="0" name=p_externa visible="1" )',
+  'bitmap(band=header filename="$$HEX2$$e900e900$$ENDHEX$$.bmp" x="340" y="4" height="32" width="32" border="0" name=p_codificada visible="1" )',
+  'compute(band=summary alignment="1" expression="codigo + 1" border="0" color="0" x="10" y="4" height="16" width="80" format="[general]" name=c_soma visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'compute(band=summary alignment="1" expression="c_soma * 2" border="0" color="0" x="100" y="4" height="16" width="80" format="[general]" name=c_dobro visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'htmltable(border="1" )',
+  '',
+]
+
+export const REPEAT_SRD = REPEAT_SRD_LINES.join('\r\n')
+
+/** Trecho de `table(...)` do documento acima, para conferir que nunca muda. */
+export const REPEAT_TABLE = REPEAT_SRD_LINES.slice(7, 11).join('\r\n')
+
+/** Só bandas, `table(...)` e nenhum controle: criação toda por modelo sintético. */
+export const EMPTY_LAYOUT_SRD = [
+  'release 22;',
+  'datawindow(units=1 timer_interval=0 color=16777215 processing=0 )',
+  'header(height=40 color="536870912" )',
+  'summary(height=0 color="536870912" )',
+  'footer(height=0 color="536870912" )',
+  'detail(height=100 color="536870912" )',
+  'table(column=(type=long updatewhereclause=yes name=campo_unico dbname="tabela_ficticia.campo_unico" )',
+  ' retrieve="SELECT campo_unico FROM tabela_ficticia" )',
+  'htmltable(border="1" )',
+  '',
+].join('\r\n')

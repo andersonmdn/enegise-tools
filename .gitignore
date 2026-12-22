@@ -37,3 +37,5 @@ nul
 *.pbl
 *.srd
 !tests/features/datawindow-editor/fixtures/**/*.srd
+# Kit de validação do laboratório: SRDs sintéticos revisados, publicados para download
+!public/validation/datawindow/*.srd

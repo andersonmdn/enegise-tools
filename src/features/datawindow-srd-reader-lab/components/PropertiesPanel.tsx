@@ -1,10 +1,10 @@
 import { AlertTriangle, ChevronRight, Info, OctagonX } from 'lucide-react'
 import { absentFieldsOf, fieldsOf, GROUP_LABELS, GROUP_ORDER, supportOf, type FieldModel } from '../edit/properties'
-import { REFERENCE_LABELS, type ReferenceScan } from '../edit/references'
+import { REFERENCE_LABELS, type OutgoingScan, type ReferenceScan } from '../edit/references'
 import type { DataField } from '../model/fields'
 import { CATEGORY_LABELS, elementTitle, kindLabel, READING_LABELS, usedAttributes } from '../model/labels'
 import type { LabAttr, LabDiagnostic, LabElement, SourceSpan } from '../model/types'
-import { hasHexMarker, integerAttr, splitExpression } from '../model/values'
+import { findAttr, hasHexMarker, integerAttr, splitExpression } from '../model/values'
 import type { CommitResult } from '../use-editor'
 import { AbsentField, PropertyField } from './PropertyFields'
 
@@ -34,6 +34,10 @@ interface PropertiesPanelProps {
   field: DataField | null
   /** Elemento novo: atributos copiados do modelo que merecem revisão. */
   inherited: readonly string[]
+  /** O que as expressões do elemento citam (etapa 7); `null` fora de controles. */
+  outgoing?: OutgoingScan | null
+  /** Criado nesta sessão a partir de modelo sintético do laboratório. */
+  synthetic?: boolean
 }
 
 /** Conteúdo bruto muito longo, como `data(...)`, é cortado na tela; o arquivo não é alterado. */
@@ -61,6 +65,8 @@ export function PropertiesPanel({
   references,
   field,
   inherited,
+  outgoing = null,
+  synthetic = false,
 }: PropertiesPanelProps) {
   if (!element) {
     return <p className="p-4 text-ink-muted">Selecione um elemento na estrutura ou na visualização.</p>
@@ -83,7 +89,11 @@ export function PropertiesPanel({
           </p>
         )}
         {isNew && (
-          <p className="mt-1 text-xs text-success">Acrescentado nesta sessão: identidade e nome próprios, atributos copiados do modelo.</p>
+          <p className="mt-1 text-xs text-success">
+            {synthetic
+              ? 'Acrescentado nesta sessão a partir do modelo sintético do laboratório: atributos mínimos com valores neutros, identidade e nome próprios.'
+              : 'Acrescentado nesta sessão: identidade e nome próprios, atributos copiados do modelo.'}
+          </p>
         )}
         {isNew && inherited.length > 0 && (
           <p role="note" className="mt-1 text-xs text-warning">
@@ -160,6 +170,27 @@ export function PropertiesPanel({
               <Field label="id" value={field ? String(field.index) : null} mono />
               <Field label="Tipo" value={field?.type ?? null} mono />
             </dl>
+            {field && field.usages.length > 1 && (
+              <p data-testid="field-instances" className="mt-1 text-xs text-ink">
+                {COUNT.format(field.usages.length)} objetos visuais mostram este campo:{' '}
+                {field.usages.map((id, index) => {
+                  const other = elementsById.get(id)
+                  return (
+                    <span key={id}>
+                      {index > 0 && ', '}
+                      {id === element.id ? (
+                        <span className="font-medium">{other ? elementTitle(other) : id} (este)</span>
+                      ) : (
+                        <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(id)}>
+                          {other ? `${elementTitle(other)}${other.band ? ` (${other.band})` : ''}` : id}
+                        </button>
+                      )}
+                    </span>
+                  )
+                })}
+                . Cada um tem nome, posição e propriedades próprios; todos apontam para o mesmo id.
+              </p>
+            )}
             <p className="mt-1 text-xs text-ink-faint">
               O objeto visual mostra este campo. Excluir a Column remove só o objeto; a definição continua em table(...) (RN-03).{' '}
               <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(tableColumn.id)}>
@@ -169,7 +200,11 @@ export function PropertiesPanel({
           </section>
         )}
 
+        {element.control === 'bitmap' && <ImageSource element={element} />}
+
         {references && <References scan={references} onSelect={onSelect} />}
+
+        {outgoing && (outgoing.references.length > 0 || outgoing.unverified.length > 0) && <Outgoing scan={outgoing} onSelect={onSelect} />}
 
         {diagnostics.length > 0 && (
           <section aria-label="Limitações deste elemento">
@@ -239,6 +274,58 @@ function References({ scan, onSelect }: { scan: ReferenceScan; onSelect: (id: st
       <p className="mt-1 text-[11px] text-ink-faint">
         Analisa Compute, expressões ~t e group by, sem avaliar nada. SQL de table(...) e scripts do aplicativo não são verificados.
       </p>
+    </section>
+  )
+}
+
+/**
+ * Origem da imagem do Bitmap (etapa 7): referência a arquivo ou conteúdo `$$HEX$$`. A imagem nunca
+ * é carregada: caminhos não são abertos (sem rede e sem acesso a pastas do computador), e o
+ * `$$HEX$$` não é decodificado (V-05 e F2-02 pendentes). Editar posição e demais atributos não
+ * toca no valor de `filename`.
+ */
+function ImageSource({ element }: { element: LabElement }) {
+  const file = findAttr(element.attrs, 'filename')
+  let origin: string
+  if (!file) origin = 'Sem filename: o SRD não informa a imagem.'
+  else if (hasHexMarker(file.raw)) origin = 'Conteúdo codificado ($$HEX$$), preservado byte a byte; não é decodificado nem mostrado (V-05 e F2-02 pendentes).'
+  else if (file.reading === 'expression') origin = 'Arquivo definido por expressão: preservado, não avaliado.'
+  else if (file.value.trim() === '') origin = 'filename vazio: nenhuma imagem indicada.'
+  else {
+    const absolute = /^[A-Za-z]:[\\/]|^[\\/]{2}/.test(file.value)
+    const extension = /\.([A-Za-z0-9]{2,4})$/.exec(file.value)?.[1]?.toLowerCase()
+    origin = `Referência a arquivo externo${absolute ? ' (caminho absoluto)' : ' (caminho relativo ao aplicativo)'}${extension ? `, formato .${extension}` : ''}. O laboratório não abre o arquivo: o desenho mostra um marcador.`
+  }
+  return (
+    <section aria-label="Origem da imagem" className="text-sm">
+      <h4 className="mb-1 font-medium text-ink">Origem da imagem</h4>
+      <p className="text-xs text-ink">{origin}</p>
+      <p className="mt-1 text-[11px] text-ink-faint">Mover, redimensionar, duplicar ou mudar de banda preserva filename como está.</p>
+    </section>
+  )
+}
+
+function Outgoing({ scan, onSelect }: { scan: OutgoingScan; onSelect: (id: string) => void }) {
+  return (
+    <section aria-label="O que este elemento cita" className="text-sm">
+      <h4 className="mb-1 font-medium text-ink">Cita ({COUNT.format(scan.references.length)})</h4>
+      <ul className="space-y-1">
+        {scan.references.map((reference) => (
+          <li key={`${reference.name}:${reference.itemKey ?? 'campo'}`} className="text-xs text-ink">
+            {reference.itemKey ? (
+              <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onSelect(reference.itemKey!)}>
+                {reference.keyword} {reference.name}
+              </button>
+            ) : (
+              <span className="code-text">campo {reference.name}</span>
+            )}
+            : {reference.kinds.map((kind) => REFERENCE_LABELS[kind]).join('; ')}
+          </li>
+        ))}
+      </ul>
+      {scan.unverified.length > 0 && (
+        <p className="mt-1 text-xs text-warning">Expressão não analisável em {scan.unverified.join(', ')}: a lista pode estar incompleta.</p>
+      )}
     </section>
   )
 }

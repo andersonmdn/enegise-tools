@@ -1,6 +1,7 @@
 import type { SrdItem, SrdTree } from '@/features/datawindow-editor/syntax'
 import { hasHexMarker } from '../model/values'
 import { decodeConditional, decodeText, isFaithfulText } from './codecs'
+import { tableColumnsOf } from './table'
 
 /**
  * Referências conhecidas entre elementos (experimental, etapa 6).
@@ -219,15 +220,22 @@ export function scanReferences(tree: SrdTree, name: string, exclude: ReadonlySet
 
 /**
  * Referências que deixariam de funcionar se a instrução fosse removida:
- * - Column: a definição continua em `table(...)`, então citar o **valor** pelo nome continua
- *   válido; propriedade do objeto e nome em texto, não;
+ * - Column com o nome do campo: a definição continua em `table(...)`, então citar o **valor**
+ *   pelo nome continua válido; propriedade do objeto e nome em texto, não;
+ * - Column com nome próprio (`<campo>_N`, etapa 7): o nome é só do objeto visual, então qualquer
+ *   citação depende dele (conservador);
  * - Compute: qualquer citação depende dele;
  * - demais controles: qualquer citação é tratada como dependência (conservador).
  */
-export function isBreaking(removedKeyword: string, kind: ReferenceKind): boolean {
+export function isBreaking(removedKeyword: string, kind: ReferenceKind, nameIsDataField = true): boolean {
   const lower = removedKeyword.toLowerCase()
-  if (lower === 'column') return kind === 'property' || kind === 'text'
+  if (lower === 'column' && nameIsDataField) return kind === 'property' || kind === 'text'
   return true
+}
+
+/** Nomes dos campos de `table(...)`, em minúsculas. */
+function dataFieldNames(tree: SrdTree): Set<string> {
+  return new Set(tableColumnsOf(tree).flatMap((field) => (field.name ? [field.name.toLowerCase()] : [])))
 }
 
 function nameOfItem(item: SrdItem): string | null {
@@ -254,6 +262,7 @@ export interface RemovalImpact {
 export function removalImpact(tree: SrdTree, keys: Iterable<string>): RemovalImpact {
   const removed = new Set(keys)
   const warnings: string[] = []
+  const fields = dataFieldNames(tree)
   let unverified = 0
   for (const item of tree.items) {
     if (!removed.has(item.key)) continue
@@ -261,7 +270,8 @@ export function removalImpact(tree: SrdTree, keys: Iterable<string>): RemovalImp
     if (!name) continue
     const scan = scanReferences(tree, name, removed)
     unverified = Math.max(unverified, scan.unverified.length)
-    const breaking = scan.references.filter((reference) => isBreaking(item.keyword, reference.kind))
+    const isField = fields.has(name.toLowerCase())
+    const breaking = scan.references.filter((reference) => isBreaking(item.keyword, reference.kind, isField))
     if (breaking.length > 0) {
       const first = breaking[0]
       const more = breaking.length > 1 ? ` e em mais ${breaking.length - 1}` : ''
@@ -270,7 +280,7 @@ export function removalImpact(tree: SrdTree, keys: Iterable<string>): RemovalImp
         warnings: [],
       }
     }
-    const kept = scan.references.filter((reference) => !isBreaking(item.keyword, reference.kind))
+    const kept = scan.references.filter((reference) => !isBreaking(item.keyword, reference.kind, isField))
     if (kept.length > 0) {
       warnings.push(
         `${kept.length === 1 ? 'Uma expressão cita' : `${kept.length} expressões citam`} o dado ${name} (por exemplo, ${describeOwner(kept[0])}); a definição continua em table(...), então a referência continua válida`,
@@ -290,13 +300,60 @@ export function removalImpact(tree: SrdTree, keys: Iterable<string>): RemovalImp
  * Usa a árvore de trabalho, onde as instruções removidas já não existem.
  */
 export function brokenReference(working: SrdTree, removed: readonly SrdItem[]): string | null {
+  const fields = dataFieldNames(working)
   for (const item of removed) {
     const name = nameOfItem(item)
     if (!name) continue
     // Outro objeto com o mesmo nome continua no documento: a referência é dele.
     if (working.items.some((other) => nameOfItem(other)?.toLowerCase() === name.toLowerCase())) continue
-    const breaking = scanReferences(working, name).references.find((reference) => isBreaking(item.keyword, reference.kind))
+    const breaking = scanReferences(working, name).references.find((reference) => isBreaking(item.keyword, reference.kind, fields.has(name.toLowerCase())))
     if (breaking) return `${item.keyword} ${name} foi removido, mas é citado por ${describeOwner(breaking)}`
   }
   return null
+}
+
+export interface OutgoingReference {
+  /** Nome citado, como está no documento. */
+  readonly name: string
+  /** Elemento do documento com esse nome; `null` = campo de `table(...)` sem objeto com o mesmo nome. */
+  readonly itemKey: string | null
+  readonly keyword: string
+  readonly kinds: readonly ReferenceKind[]
+}
+
+export interface OutgoingScan {
+  readonly references: readonly OutgoingReference[]
+  /** Atributos do elemento cuja expressão não pôde ser analisada. */
+  readonly unverified: readonly string[]
+}
+
+/**
+ * O que as expressões do elemento citam (etapa 7): outros controles com nome e campos de
+ * `table(...)`, pelo mesmo léxico. Nomes que não são de nenhum objeto (funções, palavras da
+ * linguagem) não aparecem. Nada é avaliado.
+ */
+export function outgoingReferences(tree: SrdTree, itemKey: string): OutgoingScan {
+  const own = expressionSources(tree).filter((source) => source.itemKey === itemKey)
+  const unverified = own.filter((source) => source.tokens === null).map((source) => source.attr)
+  const targets = new Map<string, { name: string; itemKey: string | null; keyword: string }>()
+  for (const field of tableColumnsOf(tree)) if (field.name) targets.set(field.name.toLowerCase(), { name: field.name, itemKey: null, keyword: 'campo' })
+  for (const item of tree.items) {
+    const name = nameOfItem(item)
+    if (name && item.key !== itemKey && item.keyword.toLowerCase() !== 'table') targets.set(name.toLowerCase(), { name, itemKey: item.key, keyword: item.keyword })
+  }
+  const references: OutgoingReference[] = []
+  for (const target of targets.values()) {
+    const kinds = new Set<ReferenceKind>()
+    for (const source of own) {
+      if (source.tokens === null) continue
+      const found = source.list
+        ? source.tokens.some((token) => token.kind === 'string' && token.text.toLowerCase() === target.name.toLowerCase())
+          ? (['list'] as const)
+          : []
+        : referencesIn(source.tokens, target.name)
+      for (const kind of found) kinds.add(kind)
+    }
+    if (kinds.size > 0) references.push({ ...target, kinds: [...kinds] })
+  }
+  return { references, unverified }
 }

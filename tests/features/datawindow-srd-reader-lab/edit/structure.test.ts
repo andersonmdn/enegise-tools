@@ -97,9 +97,13 @@ describe('estrutura: geometria, duplicação, exclusão e criação', () => {
     expect(nameOf(again.items.find((candidate) => candidate.key === 'n2')!)).toBe('t_b_2')
   })
 
-  it('recusa duplicar Column (DP-09) e tudo o que não é controle', () => {
+  it('duplica Column como outro objeto do mesmo campo (etapa 7) e recusa o que não é controle', () => {
     const tree = parse(LAYOUT_SRD)
-    expect(() => duplicateControls(tree, [keyOf(tree, 'campo_a')], minter(), 8, 8)).toThrow(/DP-09/)
+    const copy = duplicateControls(tree, [keyOf(tree, 'campo_a')], minter(), 8, 8)
+    const added = copy.items.find((item) => item.key === 'n1')!
+    expect([attrRaw(added, 'id'), nameOf(added), attrRaw(added, 'x')]).toEqual(['1', 'campo_a_1', '"208"'])
+    // table(...) intacta: a cópia é só visual.
+    expect(print(copy)).toContain(LAYOUT_SRD.split('\r\n').slice(7, 9).join('\r\n'))
     const table = tree.items.find((candidate) => candidate.keyword === 'table')!
     expect(() => duplicateControls(tree, [table.key], minter(), 8, 8)).toThrow()
   })

@@ -25,3 +25,12 @@ export const SRD_READER_LAB = {
   name: 'Editor de SRD (laboratório)',
   path: '/prototypes/srd-reader-lab',
 }
+
+/**
+ * Kit de validação da etapa 7 do laboratório: só links para SRDs sintéticos publicados em
+ * `public/validation/datawindow/`. Acessível só pelo endereço; não recebe arquivos.
+ */
+export const SRD_VALIDATION_KIT = {
+  name: 'Kit de validação do Laboratório de SRD',
+  path: '/prototypes/srd-validation-kit',
+}
