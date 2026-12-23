@@ -41,7 +41,7 @@ export const DIAGNOSTIC_LABELS: Record<DiagnosticCategory, string> = {
   syntax: 'Erro de sintaxe',
   'parser-limit': 'Limitação do parser',
   'visual-limit': 'Limitação da visualização',
-  'lab-limit': 'Limitação do laboratório',
+  'lab-limit': 'Limitação da ferramenta',
 }
 
 export function kindLabel(element: LabElement): string {

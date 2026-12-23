@@ -4,8 +4,10 @@ import { clampDelta, moveAll, placedOf, relocate, resizeAll, type Handle, type P
 import { elementTitle } from '../model/labels'
 import type { Geometry, LabBand, LabDocument, LabElement } from '../model/types'
 import { findAttr, integerAttr } from '../model/values'
+import { REFERENCE_COLORS, resolveBackground, resolveBandColor, resolvePaperColor, resolveTextColor } from '../rendering/colors'
 import { cssBorderStyle, cssFill, shapeLook, svgDashArray } from '../rendering/shapes'
-import { fromDisplayX, fromDisplayY, toDisplayFontSize, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
+import { borderCss, borderKind, staticInteger, textLook, type TextLook } from '../rendering/typography'
+import { fromDisplayX, fromDisplayY, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
 import { bandHeight, isMovable, selectModeOf, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
 import { GUTTER } from './zoom'
 
@@ -13,8 +15,13 @@ import { GUTTER } from './zoom'
  * Área de desenho no layout do protótipo: régua horizontal, faixa de bandas com régua vertical
  * e a folha. As medidas do SRD passam pela camada de unidades (`rendering/units.ts`), que as
  * converte para pixels CSS a 100%; o zoom é uma escala aplicada depois, separada da conversão.
- * Cores (V-04) e métricas de fonte não são fiéis, e a relação PBU/pixel é a da configuração de
- * referência (V-03 pendente): o desenho é aproximado.
+ * Cores (`rendering/colors.ts`) e tipografia (`rendering/typography.ts`) vêm das camadas centrais;
+ * as cores do sistema e a relação PBU/pixel são as dos perfis de referência (V-03 e V-04
+ * pendentes): o desenho é aproximado.
+ *
+ * Variantes: `design` (edição, com réguas e grade), `view` (visualização, só a faixa de bandas),
+ * `present` (apresentação: só a folha, sem marcas do editor, controles invisíveis ocultos) e
+ * `export` (igual à apresentação, sem seleção, para imagem e impressão).
  *
  * Seleção: clique seleciona; Ctrl/Cmd + clique acrescenta ou retira; Shift + clique seleciona o
  * intervalo na ordem de navegação; arrastar no fundo seleciona por área. Arrastar um controle
@@ -34,6 +41,8 @@ const DRAG_THRESHOLD = 3
 const MIN_HIT = 6
 /** Cores literais: pertencem ao documento, e a folha é igual nos dois temas. */
 const PAPER = { ink: '#1f2937', faint: '#6b7280', edge: '#9aa4b1', face: '#eef1f4', accent: 'rgb(var(--accent))' }
+
+export type CanvasVariant = 'design' | 'view' | 'present' | 'export'
 
 const HANDLES: readonly { readonly id: Handle; readonly left: number; readonly top: number; readonly cursor: string }[] = [
   { id: 'nw', left: 0, top: 0, cursor: 'nwse-resize' },
@@ -71,6 +80,9 @@ interface DesignCanvasProps {
    * nativas; quem recebe grava banda e posição numa operação só.
    */
   onMoveToBand: (changes: ReadonlyMap<string, Geometry>, bandId: string) => void
+  /** Sem mover, redimensionar nem criar: só seleção. */
+  readOnly?: boolean
+  variant?: CanvasVariant
 }
 
 interface Rect {
@@ -95,7 +107,13 @@ type Gesture =
   | { readonly type: 'create'; readonly kind: CreateKind; readonly band: number; readonly x: number; readonly y: number; active: boolean }
 
 export function DesignCanvas(props: DesignCanvasProps) {
-  const { document, elementsById, width, scale, zoom, showGrid, selectedIds, primaryId, tool, onSelect, onSelectArea, onGeometries, onCreate, onMoveToBand } = props
+  const { document, elementsById, width, scale, zoom, selectedIds, primaryId, onSelect, onSelectArea, onGeometries, onCreate, onMoveToBand } = props
+  const variant = props.variant ?? 'design'
+  const readOnly = props.readOnly === true || variant === 'present' || variant === 'export'
+  const tool = readOnly ? null : props.tool
+  const showGrid = props.showGrid && variant === 'design'
+  const bare = variant === 'present' || variant === 'export'
+  const paperColor = resolvePaperColor(document.elements.find((element) => element.category === 'document') ?? null)
   const paperRef = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<ReadonlyMap<string, Geometry> | null>(null)
   const [band, setBand] = useState<(Rect & { readonly kind: 'area' | 'create' }) | null>(null)
@@ -213,7 +231,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
   /** `onClickOnly`: chamado se o ponteiro for solto sem arrastar. */
   function startTransform(event: ReactPointerEvent, element: LabElement, handle: Handle | null, onClickOnly?: () => void) {
-    if (event.button !== 0 || !isMovable(element)) return
+    if (event.button !== 0 || !isMovable(element) || readOnly) return
     event.stopPropagation()
     const ids = selectedIds.has(element.id) ? [...selectedIds] : [element.id]
     const base = placedOf(ids.map((id) => elementsById.get(id)).filter((item): item is LabElement => !!item && isMovable(item)))
@@ -244,6 +262,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
   }
 
   function onControlPointerDown(event: ReactPointerEvent, element: LabElement) {
+    if (bare) return
     // Com uma ferramenta ativa, o clique segue para a folha e cria o controle ali.
     if (tool || event.button !== 0) return
     pointerHandled.current = true
@@ -261,7 +280,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
   }
 
   function onPaperPointerDown(event: ReactPointerEvent) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || bare) return
     const [x, y] = local(event)
     if (tool) {
       const index = bandAt(y)
@@ -325,7 +344,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
   function onControlClick(event: ReactMouseEvent, element: LabElement) {
     event.stopPropagation()
-    if (tool) return
+    if (tool || bare) return
     // Clique sem ponteiro antes (teclado ou leitor de tela): seleciona pelo modificador.
     if (!pointerHandled.current) onSelect(element.id, selectModeOf(event))
     pointerHandled.current = false
@@ -335,20 +354,92 @@ export function DesignCanvas(props: DesignCanvasProps) {
     return <p className="p-4 text-ink-muted">Nenhuma banda declarada: não há área para desenhar.</p>
   }
 
+  const bands = document.bands.map((item, index) => (
+    <BandArea
+      key={item.id}
+      band={item}
+      top={sy(tops[index])}
+      height={heights[index]}
+      scale={scale}
+      zoom={zoom}
+      elementsById={elementsById}
+      selectedIds={bare ? NO_SELECTION : selectedIds}
+      primaryId={bare ? null : primaryId}
+      multiple={multiple}
+      tabStop={bare ? null : tabStop}
+      preview={preview}
+      dropTarget={dropBand === item.id}
+      tool={tool}
+      variant={variant}
+      readOnly={readOnly}
+      surface={paperColor.css ?? REFERENCE_COLORS.paper}
+      onPointerDown={onControlPointerDown}
+      onClick={onControlClick}
+      onSelect={onSelect}
+      onResize={(event, element, handle) => startTransform(event, element, handle)}
+    />
+  ))
+
+  const paper = (
+    <div
+      ref={paperRef}
+      data-testid="design-paper"
+      data-variant={variant}
+      data-tool={tool ?? undefined}
+      onPointerDown={onPaperPointerDown}
+      className={cn('relative shrink-0 touch-none', variant !== 'export' && 'shadow-[0_1px_4px_rgb(0_0_0/0.28)]')}
+      style={{
+        width: width * zoom,
+        height: sy(total),
+        background: paperColor.css ?? REFERENCE_COLORS.paper,
+        colorScheme: 'light',
+        color: PAPER.ink,
+        cursor: tool ? 'crosshair' : undefined,
+        printColorAdjust: 'exact',
+        WebkitPrintColorAdjust: 'exact',
+      }}
+    >
+      {showGrid && (
+        <div
+          data-testid="canvas-grid"
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage: 'radial-gradient(circle, #b9c1cc 0.7px, transparent 1.1px)',
+            backgroundSize: `${gridStep(zoom)}px ${gridStep(zoom)}px`,
+          }}
+        />
+      )}
+      {bands}
+      {band && (
+        <div
+          data-testid={band.kind === 'create' ? 'create-preview' : 'selection-area'}
+          aria-hidden
+          className="pointer-events-none absolute z-[3] border border-dashed border-accent bg-accent/10"
+          style={{ left: band.left, top: band.top, width: band.width, height: band.height }}
+        />
+      )}
+    </div>
+  )
+
+  if (bare) return paper
+
   return (
     <div className="w-max pb-8 pr-4">
-      <div className="sticky top-0 z-20 flex bg-frame">
-        <div
-          aria-hidden
-          className="sticky left-0 z-10 flex h-6 items-center justify-end border-b border-r border-line bg-frame pr-1.5 text-[10px] text-ink-faint"
-          style={{ width: GUTTER }}
-        >
-          {document.units !== null ? `units=${document.units} · ${scale.unitShort}` : 'unid. ?'}
+      {variant === 'design' && (
+        <div className="sticky top-0 z-20 flex bg-frame">
+          <div
+            aria-hidden
+            className="sticky left-0 z-10 flex h-6 items-center justify-end border-b border-r border-line bg-frame pr-1.5 text-[10px] text-ink-faint"
+            style={{ width: GUTTER }}
+          >
+            {document.units !== null ? `units=${document.units} · ${scale.unitShort}` : 'unid. ?'}
+          </div>
+          <Ruler length={width / scale.pxPerUnitX} pxPerUnit={scale.pxPerUnitX * zoom} />
         </div>
-        <Ruler length={width / scale.pxPerUnitX} pxPerUnit={scale.pxPerUnitX * zoom} />
-      </div>
+      )}
 
-      <div className="flex">
+      <div className={cn('flex', variant === 'view' && 'pt-4')}>
         <div className="sticky left-0 z-10 flex shrink-0 bg-frame" style={{ width: GUTTER }}>
           <div className="min-w-0 flex-1">
             {document.bands.map((item, index) => (
@@ -362,67 +453,18 @@ export function DesignCanvas(props: DesignCanvasProps) {
               />
             ))}
           </div>
-          <div aria-hidden className="border-r border-line" style={{ width: V_RULER }}>
-            {document.bands.map((item, index) => (
-              <BandRuler key={item.id} height={heights[index]} pxPerUnit={scale.pxPerUnitY * zoom} />
-            ))}
+          <div aria-hidden className={cn(variant === 'design' && 'border-r border-line')} style={{ width: V_RULER }}>
+            {variant === 'design' &&
+              document.bands.map((item, index) => <BandRuler key={item.id} height={heights[index]} pxPerUnit={scale.pxPerUnitY * zoom} />)}
           </div>
         </div>
-
-        <div
-          ref={paperRef}
-          data-testid="design-paper"
-          data-tool={tool ?? undefined}
-          onPointerDown={onPaperPointerDown}
-          className="relative shrink-0 touch-none bg-white shadow-[0_1px_4px_rgb(0_0_0/0.28)]"
-          style={{ width: width * zoom, height: sy(total), colorScheme: 'light', color: PAPER.ink, cursor: tool ? 'crosshair' : undefined }}
-        >
-          {showGrid && (
-            <div
-              data-testid="canvas-grid"
-              aria-hidden
-              className="pointer-events-none absolute inset-0"
-              style={{
-                backgroundImage: 'radial-gradient(circle, #b9c1cc 0.7px, transparent 1.1px)',
-                backgroundSize: `${gridStep(zoom)}px ${gridStep(zoom)}px`,
-              }}
-            />
-          )}
-          {document.bands.map((item, index) => (
-            <BandArea
-              key={item.id}
-              band={item}
-              top={sy(tops[index])}
-              height={heights[index]}
-              scale={scale}
-              zoom={zoom}
-              elementsById={elementsById}
-              selectedIds={selectedIds}
-              primaryId={primaryId}
-              multiple={multiple}
-              tabStop={tabStop}
-              preview={preview}
-              dropTarget={dropBand === item.id}
-              tool={tool}
-              onPointerDown={onControlPointerDown}
-              onClick={onControlClick}
-              onSelect={onSelect}
-              onResize={(event, element, handle) => startTransform(event, element, handle)}
-            />
-          ))}
-          {band && (
-            <div
-              data-testid={band.kind === 'create' ? 'create-preview' : 'selection-area'}
-              aria-hidden
-              className="pointer-events-none absolute z-[3] border border-dashed border-accent bg-accent/10"
-              style={{ left: band.left, top: band.top, width: band.width, height: band.height }}
-            />
-          )}
-        </div>
+        {paper}
       </div>
     </div>
   )
 }
+
+const NO_SELECTION: ReadonlySet<string> = new Set()
 
 function beyond(dx: number, dy: number): boolean {
   return Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD
@@ -464,57 +506,58 @@ interface BandAreaProps {
   /** Destino de um arraste que muda de banda. */
   dropTarget: boolean
   tool: CreateKind | null
+  variant: CanvasVariant
+  readOnly: boolean
+  /** Cor CSS do fundo da folha, para o rótulo do GroupBox. */
+  surface: string
   onPointerDown: (event: ReactPointerEvent, element: LabElement) => void
   onClick: (event: ReactMouseEvent, element: LabElement) => void
   onSelect: (id: string, mode: SelectMode) => void
   onResize: (event: ReactPointerEvent, element: LabElement, handle: Handle) => void
 }
 
+/**
+ * Elemento que guarda a cor da banda: a própria instrução (`color`) ou, nas bandas de grupo, o
+ * `group(...)` (`header.color` e `trailer.color`).
+ */
+function bandColor(band: LabBand, elementsById: ReadonlyMap<string, LabElement>) {
+  const source = band.sourceId ? (elementsById.get(band.sourceId) ?? null) : null
+  if (!source || source.category !== 'group') return resolveBandColor(source)
+  const prefix = band.id.startsWith('trailer') ? 'trailer' : 'header'
+  const attr = findAttr(source.attrs, `${prefix}.color`)
+  return resolveBandColor(attr ? { ...source, attrs: [{ ...attr, name: 'color' }] } : null)
+}
+
 function BandArea(props: BandAreaProps) {
-  const { band, top, height, scale, zoom, elementsById, selectedIds, primaryId, multiple, tabStop, preview, dropTarget } = props
+  const { band, top, height, scale, zoom, elementsById, selectedIds, primaryId, multiple, tabStop, preview, dropTarget, variant } = props
   const elements = band.elementIds.map((id) => elementsById.get(id)).filter((e): e is LabElement => !!e && e.geometry !== null)
   const selected = band.sourceId !== null && selectedIds.has(band.sourceId)
   const scaledHeight = toDisplayY(scale, height) * zoom
-  const sx = (value: number) => toDisplayX(scale, value) * zoom
-  const sy = (value: number) => toDisplayY(scale, value) * zoom
+  const fill = bandColor(band, elementsById)
+  const marks = variant === 'design' || variant === 'view'
   return (
-    <div data-band={band.id} data-drop-target={dropTarget || undefined} className="absolute inset-x-0 overflow-hidden" style={{ top, height: scaledHeight }}>
+    <div
+      data-band={band.id}
+      data-band-color={fill.css ?? undefined}
+      data-drop-target={dropTarget || undefined}
+      className="absolute inset-x-0 overflow-hidden"
+      style={{ top, height: scaledHeight, background: fill.css ?? undefined }}
+    >
       {dropTarget && (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-[4] bg-accent/10" style={{ boxShadow: `inset 0 0 0 2px ${PAPER.accent}` }}>
           <span className="absolute right-1 top-0.5 rounded bg-white/90 px-1 text-[10px] text-ink">Soltar em {band.label}</span>
         </div>
       )}
-      <div
-        aria-hidden
-        className={cn('pointer-events-none absolute inset-0', selected && 'bg-accent/[0.07]')}
-        style={{
-          boxShadow: selected ? `inset 0 0 0 2px ${PAPER.accent}` : undefined,
-          borderBottom: selected ? undefined : `1px dashed ${band.id.includes('.') ? '#9b8bb4' : '#7f8a98'}`,
-        }}
-      />
-      <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width="100%" height={scaledHeight}>
-        {elements.map((element) => {
-          const geometry = preview?.get(element.id) ?? element.geometry!
-          if (geometry.kind !== 'line') return null
-          const isSelected = selectedIds.has(element.id)
-          const stroke = strokeWidth(element, scale, zoom)
-          const look = shapeLook(element)
-          return (
-            <line
-              key={element.id}
-              data-shape-line={element.id}
-              x1={sx(geometry.x1)}
-              y1={sy(geometry.y1)}
-              x2={sx(geometry.x2)}
-              y2={sy(geometry.y2)}
-              stroke={isSelected ? PAPER.accent : (look.stroke ?? PAPER.ink)}
-              strokeWidth={isSelected ? Math.max(stroke, 2) : stroke}
-              strokeDasharray={svgDashArray(look.dash, stroke)}
-              strokeOpacity={look.dash === 'none' && !isSelected ? 0.25 : undefined}
-            />
-          )
-        })}
-      </svg>
+      {marks && (
+        <div
+          aria-hidden
+          className={cn('pointer-events-none absolute inset-0 z-[2]', selected && 'bg-accent/[0.07]')}
+          style={{
+            boxShadow: selected ? `inset 0 0 0 2px ${PAPER.accent}` : undefined,
+            borderBottom: selected ? undefined : `1px dashed ${band.id.includes('.') ? '#9b8bb4' : '#7f8a98'}`,
+          }}
+        />
+      )}
       {elements.map((element) => (
         <ControlView
           key={element.id}
@@ -527,6 +570,9 @@ function BandArea(props: BandAreaProps) {
           multiple={multiple}
           tabbable={element.id === tabStop}
           tool={props.tool}
+          variant={variant}
+          readOnly={props.readOnly}
+          surface={fill.css ?? props.surface}
           onPointerDown={props.onPointerDown}
           onClick={props.onClick}
           onSelect={props.onSelect}
@@ -548,70 +594,94 @@ interface ControlViewProps {
   multiple: boolean
   tabbable: boolean
   tool: CreateKind | null
+  variant: CanvasVariant
+  readOnly: boolean
+  surface: string
   onPointerDown: (event: ReactPointerEvent, element: LabElement) => void
   onClick: (event: ReactMouseEvent, element: LabElement) => void
   onSelect: (id: string, mode: SelectMode) => void
   onResize: (event: ReactPointerEvent, element: LabElement, handle: Handle) => void
 }
 
-function ControlView({ element, geometry, scale, zoom, selected, primary, multiple, tabbable, tool, onPointerDown, onClick, onSelect, onResize }: ControlViewProps) {
+/** `visible` literal 0, ou padrão declarado 0 numa expressão: invisível em execução. */
+function hiddenAtRuntime(element: LabElement): boolean {
+  return staticInteger(element, 'visible').value === 0
+}
+
+function ControlView(props: ControlViewProps) {
+  const { element, geometry, scale, zoom, selected, primary, multiple, tabbable, tool, variant, readOnly, surface, onPointerDown, onClick, onSelect, onResize } = props
+  const bare = variant === 'present' || variant === 'export'
   const box = displayBox(geometry)
   const unrepresented = element.category === 'unrepresented'
-  const movable = isMovable(element)
-  const hiddenAtRuntime = findAttr(element.attrs, 'visible')?.value === '0'
+  const movable = isMovable(element) && !readOnly
+  const hidden = hiddenAtRuntime(element)
+  if (hidden && bare) return null
   const label = unrepresented ? `${elementTitle(element)} (não representado)` : elementTitle(element)
   const w = Math.max(toDisplayX(scale, box.width) * zoom, 1)
   const h = Math.max(toDisplayY(scale, box.height) * zoom, 1)
-  const font = toDisplayFontSize(scale, integerAttr(element.attrs, 'font.height'))
+  const look = hasText(element) ? textLook(element, scale) : null
   const padX = Math.max(0, (MIN_HIT - w) / 2)
   const padY = Math.max(0, (MIN_HIT - h) / 2)
   // Em seleção múltipla, só a referência tem alças; os demais ficam com o contorno tracejado.
   const showHandles = selected && primary && movable && geometry.kind === 'box'
+  const stroke = strokeWidth(element, scale, zoom)
 
   return (
     <div
-      role="button"
-      tabIndex={tabbable ? 0 : -1}
-      aria-label={label}
-      aria-pressed={selected}
+      role={bare ? undefined : 'button'}
+      tabIndex={bare ? undefined : tabbable ? 0 : -1}
+      aria-label={bare ? undefined : label}
+      aria-pressed={bare ? undefined : selected}
       aria-current={primary && multiple ? 'true' : undefined}
       data-element-id={element.id}
       data-primary={primary && selected ? 'true' : undefined}
-      data-font-source={hasText(element) ? font.source : undefined}
-      title={primary && multiple ? `${label} (referência da seleção)` : label}
+      data-font-source={look ? look.font.source : undefined}
+      data-hidden-runtime={hidden || undefined}
+      title={bare ? undefined : primary && multiple ? `${label} (referência da seleção)` : label}
       onClick={(event) => onClick(event, element)}
       onPointerDown={(event) => onPointerDown(event, element)}
       onKeyDown={(event) => {
+        if (bare) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onSelect(element.id, selectModeOf(event))
         }
       }}
       className={cn(
-        'group absolute flex select-none overflow-visible whitespace-nowrap leading-tight outline-none',
-        tool ? 'cursor-crosshair' : movable ? 'cursor-move' : 'cursor-default',
-        hiddenAtRuntime && 'opacity-50',
+        'group absolute flex select-none overflow-visible outline-none',
+        bare ? 'cursor-default' : tool ? 'cursor-crosshair' : movable ? 'cursor-move' : 'cursor-pointer',
+        hidden && 'opacity-50',
         selected && 'z-[1]',
       )}
       style={{ left: toDisplayX(scale, box.x) * zoom - padX, top: toDisplayY(scale, box.y) * zoom - padY, width: w + padX * 2, height: h + padY * 2, padding: `${padY}px ${padX}px` }}
     >
-      <span className="relative flex h-full w-full overflow-hidden" data-shape={isShape(element) ? element.control! : undefined} style={shapeStyle(element, font.px * zoom, strokeWidth(element, scale, zoom), cornerRadius(element, scale, zoom))}>
-        <ControlContent element={element} />
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          'pointer-events-none absolute inset-0',
-          selected && multiple && !primary
-            ? 'bg-accent/10 outline-dashed outline-1 outline-offset-1 outline-[rgb(var(--accent))]'
-            : selected
-              ? multiple
-                ? 'bg-accent/15 [box-shadow:0_0_0_2px_rgb(var(--accent)),0_0_0_3px_#fff]'
-                : 'bg-accent/10 [box-shadow:0_0_0_1.5px_rgb(var(--accent)),0_0_0_2.5px_#fff]'
-              : 'group-hover:[box-shadow:0_0_0_1px_rgb(var(--accent)),0_0_0_2px_#fff]',
-          'group-focus-visible:[box-shadow:0_0_0_2px_#fff,0_0_0_4px_rgb(var(--accent))]',
-        )}
-      />
+      {geometry.kind === 'line' ? (
+        <LineShape element={element} geometry={geometry} box={box} scale={scale} zoom={zoom} stroke={stroke} selected={selected && !bare} offset={{ x: padX, y: padY }} />
+      ) : (
+        <span
+          className="relative flex h-full w-full overflow-hidden"
+          data-shape={isShape(element) ? element.control! : undefined}
+          style={controlStyle(element, look, zoom, stroke, cornerRadius(element, scale, zoom))}
+        >
+          <ControlContent element={element} look={look} zoom={zoom} surface={surface} />
+        </span>
+      )}
+      {!bare && (
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute inset-0',
+            selected && multiple && !primary
+              ? 'bg-accent/10 outline-dashed outline-1 outline-offset-1 outline-[rgb(var(--accent))]'
+              : selected
+                ? multiple
+                  ? 'bg-accent/15 [box-shadow:0_0_0_2px_rgb(var(--accent)),0_0_0_3px_#fff]'
+                  : 'bg-accent/10 [box-shadow:0_0_0_1.5px_rgb(var(--accent)),0_0_0_2.5px_#fff]'
+                : 'group-hover:[box-shadow:0_0_0_1px_rgb(var(--accent)),0_0_0_2px_#fff]',
+            'group-focus-visible:[box-shadow:0_0_0_2px_#fff,0_0_0_4px_rgb(var(--accent))]',
+          )}
+        />
+      )}
       {showHandles &&
         HANDLES.map((handle) => (
           <span
@@ -629,6 +699,42 @@ function ControlView({ element, geometry, scale, zoom, selected, primary, multip
 }
 
 /**
+ * Linha desenhada dentro da própria caixa, na ordem do arquivo: um controle declarado depois
+ * cobre a linha, e uma linha declarada depois cobre o controle, como na ordem de desenho do SRD.
+ */
+function LineShape(props: {
+  element: LabElement
+  geometry: Extract<Geometry, { kind: 'line' }>
+  box: { x: number; y: number; width: number; height: number }
+  scale: UnitScale
+  zoom: number
+  stroke: number
+  selected: boolean
+  /** Folga da área de clique em volta da caixa (o contêiner começa antes da caixa real). */
+  offset: { x: number; y: number }
+}) {
+  const { element, geometry, box, scale, zoom, stroke, selected, offset } = props
+  const look = shapeLook(element)
+  const sx = (value: number) => toDisplayX(scale, value - box.x) * zoom
+  const sy = (value: number) => toDisplayY(scale, value - box.y) * zoom
+  return (
+    <svg aria-hidden className="pointer-events-none absolute overflow-visible" style={{ left: offset.x, top: offset.y }} width={Math.max(toDisplayX(scale, box.width) * zoom, 1)} height={Math.max(toDisplayY(scale, box.height) * zoom, 1)}>
+      <line
+        data-shape-line={element.id}
+        x1={sx(geometry.x1)}
+        y1={sy(geometry.y1)}
+        x2={sx(geometry.x2)}
+        y2={sy(geometry.y2)}
+        stroke={selected ? PAPER.accent : (look.stroke ?? PAPER.ink)}
+        strokeWidth={selected ? Math.max(stroke, 2) : stroke}
+        strokeDasharray={svgDashArray(look.dash, stroke)}
+        strokeOpacity={look.dash === 'none' && !selected ? 0 : undefined}
+      />
+    </svg>
+  )
+}
+
+/**
  * Espessura do traço na tela: `pen.width` convertido e com zoom. Sem valor literal, 1 pixel de
  * tela. Nunca abaixo de 1 pixel de tela, para o traço não sumir.
  */
@@ -638,39 +744,41 @@ function strokeWidth(element: LabElement, scale: UnitScale, zoom: number): numbe
   return Math.max(1, toDisplayStroke(scale, pen.value) * zoom)
 }
 
-/**
- * Aparência aproximada por tipo. Fonte: tamanho convertido de `font.height` (`fontPx`, já com
- * zoom), nome, peso numérico, itálico, sublinhado e tachado. `font.escapement`, `font.pitch`,
- * `font.family` e `font.charset` não são aplicados. A fonte do navegador pode ter métricas
- * diferentes das do Windows: o tamanho é fiel à unidade, não ao desenho de cada letra.
- */
-function shapeStyle(element: LabElement, fontPx: number, stroke: number, corner: string | null): CSSProperties {
-  const face = findAttr(element.attrs, 'font.face')
-  const weight = integerAttr(element.attrs, 'font.weight')
-  const flag = (name: string) => integerAttr(element.attrs, name).status === 'ok' && findAttr(element.attrs, name)?.value !== '0'
-  const decorations = [flag('font.underline') && 'underline', flag('font.strikethrough') && 'line-through'].filter(Boolean)
-  const font: CSSProperties = {
-    fontSize: fontPx,
-    fontFamily: face && face.reading === 'text' ? `"${face.value.replace(/["\\;]/g, '')}", Arial, sans-serif` : undefined,
-    fontWeight: weight.status === 'ok' && weight.value >= 1 && weight.value <= 1000 ? weight.value : undefined,
-    fontStyle: flag('font.italic') ? 'italic' : undefined,
+const JUSTIFY: Record<TextLook['align'], CSSProperties['justifyContent']> = { left: 'flex-start', right: 'flex-end', center: 'center', justify: 'flex-start' }
+/** Ponto de rotação de `font.escapement` pelo alinhamento (Users Guide, "Font.Escapement"). */
+const ROTATION_ORIGIN: Record<TextLook['align'], string> = { left: 'left bottom', right: 'right top', center: 'center', justify: 'left bottom' }
+
+/** Fonte, cor do texto e alinhamento, das camadas centrais. */
+function textStyle(look: TextLook, zoom: number, element: LabElement): CSSProperties {
+  const decorations = [look.underline && 'underline', look.strikethrough && 'line-through'].filter(Boolean)
+  return {
+    fontSize: look.font.px * zoom,
+    fontFamily: look.face.stack,
+    fontWeight: look.weight ?? undefined,
+    fontStyle: look.italic ? 'italic' : undefined,
     textDecorationLine: decorations.length > 0 ? decorations.join(' ') : undefined,
+    color: resolveTextColor(element).css ?? REFERENCE_COLORS.ink,
     alignItems: 'center',
+    justifyContent: JUSTIFY[look.align],
+    textAlign: look.align,
+    lineHeight: 1.15,
   }
-  const edge = `1px solid ${PAPER.edge}`
-  // Formas: traço, estilo e preenchimento aproximados pelos atributos (rendering/shapes.ts, V-04 pendente).
-  const look = shapeLook(element)
-  const penStyle = cssBorderStyle(look.dash)
-  const pen = penStyle === 'none' ? `1px dotted ${PAPER.edge}` : `${stroke}px ${penStyle} ${look.stroke ?? PAPER.ink}`
-  const fill = cssFill(look.fill)
+}
+
+/**
+ * Aparência por tipo, a partir dos atributos: fundo (`background.mode` e `background.color`),
+ * borda (`border`), traço e preenchimento das formas. Nenhuma cor é decidida aqui: vêm de
+ * `rendering/colors.ts`.
+ */
+function controlStyle(element: LabElement, look: TextLook | null, zoom: number, stroke: number, corner: string | null): CSSProperties {
   if (element.category === 'unrepresented') {
-    return { ...font, justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
+    return { ...(look ? textStyle(look, zoom, element) : {}), justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
   }
+  const shape = shapeLook(element)
+  const penStyle = cssBorderStyle(shape.dash)
+  const pen = penStyle === 'none' ? '0 none' : `${stroke}px ${penStyle} ${shape.stroke ?? PAPER.ink}`
+  const fill = cssFill(shape.fill)
   switch (element.control) {
-    case 'column':
-      return { ...font, border: edge, background: PAPER.face, paddingInline: 2 }
-    case 'compute':
-      return { ...font, border: `1px dashed ${PAPER.edge}`, paddingInline: 2, fontFamily: font.fontFamily ?? 'ui-monospace, monospace' }
     case 'rectangle':
       return { border: pen, background: fill }
     case 'roundrectangle':
@@ -678,15 +786,21 @@ function shapeStyle(element: LabElement, fontPx: number, stroke: number, corner:
     case 'ellipse':
       return { border: pen, background: fill, borderRadius: '50%' }
     case 'bitmap':
-      return { ...font, justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint }
-    case 'button':
-      return { ...font, justifyContent: 'center', border: edge, borderRadius: 3, background: PAPER.face }
-    case 'groupbox':
-      return { ...font, alignItems: 'flex-start', border: `1px solid ${PAPER.edge}`, borderRadius: 3, paddingInline: 4 }
-    case 'text':
-      return { ...font, paddingInline: 2 }
-    default:
-      return font
+      return { ...(look ? textStyle(look, zoom, element) : {}), justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint, background: 'rgb(107 114 128 / 0.06)' }
+    default: {
+      if (!look) return {}
+      const background = resolveBackground(element)
+      const kind = borderKind(element)
+      const base = { ...textStyle(look, zoom, element), ...borderCss(kind, REFERENCE_COLORS.ink), paddingInline: 1 }
+      if (element.control === 'button') {
+        // Botão: face e relevo do Windows quando o SRD não traz fundo traduzível (perfil de referência).
+        return { ...base, justifyContent: 'center', textAlign: 'center', background: background.css ?? REFERENCE_COLORS.buttonFace, boxShadow: borderCss(kind === 'none' ? 'raised' : kind, REFERENCE_COLORS.ink).boxShadow }
+      }
+      if (element.control === 'groupbox') {
+        return { ...base, alignItems: 'flex-start', background: background.css ?? undefined, boxShadow: undefined, borderBottom: undefined, overflow: 'visible' }
+      }
+      return { ...base, background: background.css ?? undefined }
+    }
   }
 }
 
@@ -711,8 +825,9 @@ function hasText(element: LabElement): boolean {
   return !['line', 'rectangle', 'roundrectangle', 'ellipse'].includes(element.control ?? '')
 }
 
-function ControlContent({ element }: { element: LabElement }) {
-  if (element.category === 'unrepresented') return <span className="truncate px-1">{element.keyword}</span>
+/** Texto do controle como o Painter mostra: legenda do Text, nome da Column, expressão do Compute. */
+function ControlContent({ element, look, zoom, surface }: { element: LabElement; look: TextLook | null; zoom: number; surface: string }) {
+  if (element.category === 'unrepresented') return <span className="truncate px-1">{element.keyword} · não representado</span>
   switch (element.control) {
     case 'line':
     case 'rectangle':
@@ -721,11 +836,42 @@ function ControlContent({ element }: { element: LabElement }) {
       return null
     case 'bitmap':
       return <span className="truncate px-1">imagem{element.caption ? `: ${element.caption}` : ''}</span>
+    case 'groupbox': {
+      const half = look ? (look.font.px * zoom) / 2 : 6
+      return (
+        <>
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 rounded-[2px]" style={{ top: half, boxShadow: 'inset 0 0 0 1px #a0a0a0' }} />
+          <span className="relative ml-2 whitespace-pre px-0.5" style={{ background: surface }}>
+            {element.caption ?? element.name ?? ''}
+          </span>
+        </>
+      )
+    }
     case 'compute':
-      return <span className="truncate">{element.caption ? `=${element.caption}` : '=?'}</span>
+      return <TextRun look={look}>{element.caption ? `=${element.caption}` : '=?'}</TextRun>
     default:
-      return <span className="truncate">{element.caption ?? element.name ?? ''}</span>
+      return <TextRun look={look}>{element.caption ?? element.name ?? ''}</TextRun>
   }
+}
+
+/**
+ * Texto recortado na caixa do controle, sem reticências (o PowerBuilder corta). Quebras do SRD
+ * (`~r~n`) são mantidas e linhas longas quebram por palavra quando a altura comporta.
+ */
+function TextRun({ look, children }: { look: TextLook | null; children: React.ReactNode }) {
+  const rotation = look?.rotation ?? 0
+  return (
+    <span
+      className="block max-h-full min-w-0 overflow-hidden whitespace-pre-wrap break-words"
+      style={{
+        width: look?.align === 'justify' ? '100%' : undefined,
+        transform: rotation ? `rotate(${-rotation}deg)` : undefined,
+        transformOrigin: rotation && look ? ROTATION_ORIGIN[look.align] : undefined,
+      }}
+    >
+      {children}
+    </span>
+  )
 }
 
 interface BandStripProps {

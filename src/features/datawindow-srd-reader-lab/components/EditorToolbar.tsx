@@ -37,6 +37,11 @@ interface EditorToolbarProps {
   onToggleDetails: () => void
   onNavigate: (direction: 1 | -1) => void
   onCenter: () => void
+  /** Visualizar: sem desfazer, refazer nem grade. */
+  readOnly?: boolean
+  /** Bandas para "ir para"; vazia esconde o seletor. */
+  bands?: readonly { readonly id: string; readonly label: string }[]
+  onGoToBand?: (id: string) => void
 }
 
 const PERCENT = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 0 })
@@ -51,6 +56,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
       className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b px-2 [scrollbar-width:none] coarse:h-12"
     >
       <ToolButton label="Estrutura" icon={PanelLeft} pressed={props.showTree} onClick={props.onToggleTree} />
+      {!props.readOnly && (
+        <>
       <Divider />
       <ToolButton
         label="Desfazer"
@@ -66,15 +73,43 @@ export function EditorToolbar(props: EditorToolbarProps) {
         disabled={!props.canRedo}
         onClick={props.onRedo}
       />
+        </>
+      )}
       <Divider />
       <ToolButton label="Objeto anterior" icon={ChevronUp} onClick={() => props.onNavigate(-1)} />
       <ToolButton label="Próximo objeto" icon={ChevronDown} onClick={() => props.onNavigate(1)} />
       <ToolButton label="Centralizar seleção" icon={LocateFixed} disabled={!props.canCenter} onClick={props.onCenter} />
+      {props.bands && props.bands.length > 1 && props.onGoToBand && (
+        <label className="ml-1 flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+          Banda
+          <select
+            aria-label="Ir para a banda"
+            className="focus-ring rounded border border-line bg-surface px-1 py-0.5 text-xs text-ink"
+            value=""
+            onChange={(event) => {
+              if (event.target.value) props.onGoToBand!(event.target.value)
+            }}
+          >
+            <option value="" disabled>
+              ir para…
+            </option>
+            {props.bands.map((band) => (
+              <option key={band.id} value={band.id}>
+                {band.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className="min-w-2 flex-1" />
 
-      <ToolButton label="Grade" icon={Grid3x3} pressed={props.showGrid} onClick={props.onToggleGrid} />
-      <Divider />
+      {!props.readOnly && (
+        <>
+          <ToolButton label="Grade" icon={Grid3x3} pressed={props.showGrid} onClick={props.onToggleGrid} />
+          <Divider />
+        </>
+      )}
       <ToolButton label="Reduzir zoom" icon={ZoomOut} disabled={zoom <= MIN_ZOOM} onClick={() => props.onZoomStep(-1)} />
       <Button
         variant="ghost"

@@ -1,8 +1,10 @@
 import { useCallback, useRef, useState, type DragEvent } from 'react'
-import { FileUp, FolderOpen, Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { FileUp, FolderOpen, Loader2, ShieldCheck } from 'lucide-react'
+import { Dialog } from '@/components/ui/dialog'
+import { BETA_VERSION, PRIVACY_POINTS } from './components/beta'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { DocumentBar } from './components/DocumentBar'
+import { DocumentBar, type WorkspaceMode } from './components/DocumentBar'
+import { HelpDialog } from './components/HelpDialog'
 import { LoadFailure } from './components/LoadFailure'
 import { Workspace } from './components/Workspace'
 import type { DocumentStatus } from './use-editor'
@@ -12,11 +14,13 @@ import { useLabSession, type LabState } from './use-lab-session'
 type Pending = { readonly kind: 'close' } | { readonly kind: 'choose' } | { readonly kind: 'open'; readonly files: File[] }
 
 /**
- * Laboratório experimental: abre um `.srd` local, interpreta com o parser existente e permite
- * editar valores de atributos e exportar um novo `.srd`, tudo neste navegador.
+ * DataWindow Editor (Beta): abre um `.srd` local, interpreta com o parser existente e mostra o
+ * DataWindow para consulta, apresentação, imagem e impressão. A edição e a exportação de SRD
+ * continuam disponíveis como recurso experimental (modo Editar). Tudo neste navegador.
  */
-export default function SrdReaderLabPage() {
+export default function SrdReaderLabPage({ initialMode = 'view' }: { initialMode?: WorkspaceMode } = {}) {
   const { state, open, close } = useLabSession()
+  const [help, setHelp] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -88,6 +92,8 @@ export default function SrdReaderLabPage() {
           onOpen={() => request({ kind: 'choose' })}
           onClose={() => request({ kind: 'close' })}
           onStatusChange={onStatusChange}
+          initialMode={initialMode}
+          onHelp={() => setHelp(true)}
         />
       ) : (
         <>
@@ -97,6 +103,7 @@ export default function SrdReaderLabPage() {
             canClose={state.phase !== 'idle'}
             onOpen={() => request({ kind: 'choose' })}
             onClose={() => request({ kind: 'close' })}
+            onHelp={() => setHelp(true)}
           />
           <Body state={state} onChoose={() => request({ kind: 'choose' })} />
         </>
@@ -107,6 +114,10 @@ export default function SrdReaderLabPage() {
           Solte o arquivo .srd para abrir
         </div>
       )}
+
+      <Dialog open={help} onOpenChange={setHelp}>
+        {help && <HelpDialog onClose={() => setHelp(false)} />}
+      </Dialog>
 
       <ConfirmDialog
         open={pending !== null}
@@ -162,25 +173,40 @@ function Body({ state, onChoose }: { state: LabState; onChoose: () => void }) {
 
 function Welcome({ onChoose }: { onChoose: () => void }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-      <FileUp aria-hidden className="size-8 text-ink-faint" />
-      <div className="max-w-[70ch] space-y-2">
-        <h2 className="text-base font-semibold text-ink">Abra um arquivo .srd deste computador</h2>
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-auto px-6 py-10">
+      <div className="max-w-[68ch] space-y-3 text-center">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Beta · versão {BETA_VERSION}</p>
+        <h2 className="text-2xl font-semibold text-ink">Veja um DataWindow sem abrir o PowerBuilder</h2>
         <p className="text-ink-muted">
-          Selecione ou arraste um DataWindow exportado pelo PowerBuilder. O arquivo é lido, interpretado e editado só neste
-          navegador, pelo parser do EnergiseTools. As alterações ficam numa cópia de trabalho; o arquivo original não é
-          alterado, e a exportação gera um arquivo novo, baixado por você. Nada é enviado nem gravado no navegador.
-        </p>
-        <p className="text-ink-muted">
-          A página é carregada de uma hospedagem pública (GitHub Pages), e extensões do navegador podem ler o que está na
-          tela. Não abra conteúdo corporativo sem que a política da empresa permita. A edição é experimental: um arquivo
-          exportado não comprova compatibilidade nem fidelidade visual com o PowerBuilder.
+          Abra um arquivo .srd exportado do PowerBuilder para ver bandas, textos, campos e formas como no Painter, consultar as
+          propriedades de cada elemento, apresentar em tela cheia e gerar uma imagem ou um PDF para protótipos e conversas.
         </p>
       </div>
-      <Button variant="primary" onClick={onChoose} className="mt-2">
-        <FolderOpen aria-hidden />
-        Selecionar arquivo .srd
-      </Button>
+      <button
+        type="button"
+        aria-label="Selecionar arquivo .srd"
+        onClick={onChoose}
+        className="focus-ring flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line-strong bg-surface px-6 py-10 text-center transition-colors hover:border-accent hover:bg-accent/5"
+      >
+        <FileUp aria-hidden className="size-9 text-accent" />
+        <span className="text-base font-medium text-ink">Arraste o arquivo .srd para cá</span>
+        <span className="text-sm text-ink-muted">ou</span>
+        <span className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white">
+          <FolderOpen aria-hidden className="size-4" />
+          Selecionar arquivo .srd
+        </span>
+      </button>
+      <section aria-label="Privacidade" className="w-full max-w-xl rounded-lg border border-line bg-surface p-4 text-sm">
+        <h3 className="flex items-center gap-2 font-medium text-ink">
+          <ShieldCheck aria-hidden className="size-4 text-success" />
+          Processamento local
+        </h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-muted">
+          {PRIVACY_POINTS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

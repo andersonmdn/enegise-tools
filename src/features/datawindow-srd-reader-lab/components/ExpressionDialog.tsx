@@ -9,13 +9,13 @@ const TEXTS: Record<ValueRequest, { title: string; label: string; hint: string; 
   expression: {
     title: 'Novo Compute',
     label: 'Expressão',
-    hint: 'Informe a expressão do PowerBuilder. Ela é gravada como texto e nunca é avaliada pelo laboratório; nomes de campos e de outros objetos não são conferidos.',
+    hint: 'Informe a expressão do PowerBuilder. Ela é gravada como texto e nunca é avaliada pela ferramenta; nomes de campos e de outros objetos não são conferidos.',
     confirm: 'Criar Compute',
   },
   filename: {
     title: 'Novo Bitmap',
     label: 'Arquivo da imagem',
-    hint: 'Informe o caminho do arquivo da imagem como o PowerBuilder deve encontrá-lo. O laboratório grava o texto como está e nunca abre, envia ou carrega o arquivo.',
+    hint: 'Informe o caminho do arquivo da imagem como o PowerBuilder deve encontrá-lo. A ferramenta grava o texto como está e nunca abre, envia ou carrega o arquivo.',
     confirm: 'Criar Bitmap',
   },
 }

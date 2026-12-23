@@ -21,7 +21,7 @@ export function checkFile(file: FileInfo): FileCheck {
   if (file.size > MAX_FILE_BYTES) {
     return {
       ok: false,
-      reason: `o arquivo tem ${formatBytes(file.size)}, acima do limite de ${formatBytes(MAX_FILE_BYTES)} do laboratório`,
+      reason: `o arquivo tem ${formatBytes(file.size)}, acima do limite de ${formatBytes(MAX_FILE_BYTES)} da ferramenta`,
     }
   }
   return { ok: true }

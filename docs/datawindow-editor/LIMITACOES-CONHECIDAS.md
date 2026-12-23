@@ -1,0 +1,34 @@
+# DataWindow Editor (Beta) — limitações conhecidas
+
+Linguagem simples, para quem usa a ferramenta. Detalhes técnicos: [plano do Beta](../superpowers/plans/2026-12-23-datawindow-beta.md).
+
+## A aparência é aproximada
+
+- **Medidas**: a conversão das unidades do PowerBuilder para a tela segue uma referência ainda não conferida no PowerBuilder. Posições e tamanhos podem diferir um pouco.
+- **Cores do sistema** (como "fundo da janela" e "face de botão"): no PowerBuilder dependem do tema do Windows de quem usa. Aqui aparecem com as cores padrão do Windows 10/11, tema claro.
+- **Fontes**: se a fonte original não estiver instalada, o navegador usa uma parecida, e o painel avisa. Mesmo com a fonte instalada, o desenho das letras pode diferir um pouco do Windows.
+- **Posição vertical do texto** dentro da caixa ainda não foi conferida no PowerBuilder.
+
+## O que não é mostrado
+
+- **Dados**: colunas mostram o nome do campo, como no Painter. Nenhum banco de dados é acessado.
+- **Cálculos**: campos calculados mostram a expressão; nada é calculado.
+- **Condições**: cores, fontes e visibilidade que dependem de condições aparecem com o valor padrão e são marcadas como "dinâmicas".
+- **Imagens**: nunca são carregadas, por segurança. Aparece uma caixa com o nome da imagem.
+- **Relatórios aninhados, gráficos e objetos OLE**: aparecem como caixas de aviso, com o tamanho declarado.
+- **Listas, caixas de seleção e botões de opção** dentro de colunas aparecem como caixa simples.
+- **Fundos em degradê e transparência parcial** não são desenhados.
+
+## Arquivos que podem não abrir
+
+- Alguns estilos de DataWindow (por exemplo, Crosstab) ainda não são lidos. Nesse caso nada é desenhado, para não mostrar um resultado incompleto.
+- Arquivos acima de 10 MB são recusados.
+- Codificações aceitas: UTF-8 e UTF-16 (como o PowerBuilder exporta).
+
+## Edição
+
+A edição (modo **Editar**) é experimental. Um arquivo exportado por ela ainda não tem validação completa no PowerBuilder.
+
+## Privacidade
+
+O arquivo é processado só no navegador; a importação não envia o conteúdo e nada fica guardado. O aplicativo é publicado na internet, e a página não é privada. Extensões do navegador têm regras próprias. O uso com arquivos da empresa depende da política da empresa.

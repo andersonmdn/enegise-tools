@@ -1,14 +1,15 @@
 import type { LabElement } from '../model/types'
-import { integerAttr } from '../model/values'
+import { findAttr, integerAttr } from '../model/values'
+import { resolveColor, rgbToCss } from './colors'
 
 /**
  * Aparência aproximada das formas geométricas (experimental, etapa 7): cor, estilo do traço e
  * preenchimento a partir dos atributos do SRD. Só leitura para o desenho; nada é gravado.
  *
- * **Cores (V-04 pendente):** um inteiro de 0 a 16777215 é lido como cor RGB do PowerBuilder
- * (vermelho + verde × 256 + azul × 65536, como a função RGB). Valores acima disso (cores do
- * sistema, transparente) não são traduzidos: o desenho usa a cor neutra de cada parte e informa
- * isso. A tela e o monitor do PowerBuilder podem mostrar tons diferentes.
+ * **Cores (V-04 pendente):** resolvidas pela camada central (`rendering/colors.ts`): RGB pela
+ * fórmula documentada, cores do sistema pelo perfil de referência, transparência como ausência de
+ * traço ou de preenchimento. Valor não traduzido usa a cor neutra de cada parte. Expressões não
+ * são avaliadas: vale o padrão declarado.
  *
  * **Códigos (DataWindow Reference):** `pen.style` 0 contínuo, 1 tracejado, 2 pontilhado,
  * 3 traço e ponto, 4 traço e dois pontos, 5 sem traço; `brush.hatch` 0 a 5 hachuras, 6 sólido,
@@ -29,13 +30,10 @@ const DASHES: readonly Dash[] = ['solid', 'dash', 'dot', 'dashdot', 'dashdotdot'
 /** Cor neutra do preenchimento quando o valor não é traduzível. */
 const NEUTRAL_FILL = '#f3f4f6'
 
-/** Inteiro RGB do PowerBuilder → `#rrggbb`; `null` fora de 0..16777215. */
+/** Inteiro RGB do PowerBuilder → `#rrggbb`; `null` fora de 0..16777215 (só RGB literal). */
 export function pbColor(value: number | null): string | null {
   if (value === null || !Number.isInteger(value) || value < 0 || value > 0xffffff) return null
-  const red = value & 0xff
-  const green = (value >> 8) & 0xff
-  const blue = (value >> 16) & 0xff
-  return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+  return rgbToCss(value)
 }
 
 function integer(element: LabElement, name: string): number | null {
@@ -45,11 +43,15 @@ function integer(element: LabElement, name: string): number | null {
 
 export function shapeLook(element: LabElement): ShapeLook {
   const style = integer(element, 'pen.style')
-  const dash = style !== null && style >= 0 && style < DASHES.length ? DASHES[style] : 'solid'
-  const stroke = pbColor(integer(element, 'pen.color'))
+  const penColor = resolveColor(findAttr(element.attrs, 'pen.color'))
+  // Traço de cor transparente não aparece: equivale a "sem traço".
+  const dash = penColor.representation === 'transparent' ? 'none' : style !== null && style >= 0 && style < DASHES.length ? DASHES[style] : 'solid'
+  const stroke = penColor.css
   if (element.control === 'line') return { stroke, dash, fill: { kind: 'none' } }
   const hatch = integer(element, 'brush.hatch')
-  const color = pbColor(integer(element, 'brush.color')) ?? NEUTRAL_FILL
+  const brushColor = resolveColor(findAttr(element.attrs, 'brush.color'))
+  if (brushColor.representation === 'transparent') return { stroke, dash, fill: { kind: 'none' } }
+  const color = brushColor.css ?? NEUTRAL_FILL
   let fill: Fill = { kind: 'none' }
   if (hatch === 6) fill = { kind: 'solid', color }
   else if (hatch !== null && hatch >= 0 && hatch <= 5) fill = { kind: 'hatch', pattern: hatch, color }

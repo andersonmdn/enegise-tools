@@ -42,8 +42,8 @@ describe('arquivos do kit abertos no laboratório', () => {
     const user = userEvent.setup()
     render(<SrdReaderLabPage />)
     await user.upload(screen.getByLabelText('Arquivo SRD'), new File([readFileSync(path.join(FOLDER, file))], file))
-    await screen.findByRole('navigation', { name: 'Estrutura do DataWindow' })
-    const canvas = within(screen.getByRole('region', { name: 'Visualização do DataWindow' }))
+    // Abre no modo Visualizar (padrão do Beta).
+    const canvas = within(await screen.findByRole('region', { name: 'Visualização do DataWindow' }))
     expect(canvas.getAllByRole('button').length).toBeGreaterThan(0)
     expect(screen.queryByRole('alert')).toBeNull()
   })

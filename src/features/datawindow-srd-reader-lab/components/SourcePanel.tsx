@@ -42,7 +42,7 @@ export function SourcePanel({ source, element, focusedAttr, onFocusAttr }: Sourc
   if (source.status === 'unavailable') {
     return (
       <p role="note" className="p-4 text-ink-muted">
-        Posições de origem indisponíveis: {source.reason}. O laboratório não estima linhas nem trechos.
+        Posições de origem indisponíveis: {source.reason}. A ferramenta não estima linhas nem trechos.
       </p>
     )
   }

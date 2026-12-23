@@ -48,7 +48,7 @@ afterEach(() => {
 
 async function open(text: string, name = 'd_lab_ficticio.srd') {
   const user = userEvent.setup()
-  render(<SrdReaderLabPage />)
+  render(<SrdReaderLabPage initialMode="edit" />)
   await user.upload(screen.getByLabelText('Arquivo SRD'), new File([utf8(text)], name))
   await screen.findByRole('navigation', { name: 'Estrutura do DataWindow' })
   return user

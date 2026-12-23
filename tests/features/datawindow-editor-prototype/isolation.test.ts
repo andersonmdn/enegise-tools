@@ -65,7 +65,8 @@ describe('prototype isolation', () => {
 
   it('is not listed as a tool', () => {
     expect(TOOLS.some(tool => tool.path === DATAWINDOW_EDITOR_PROTOTYPE.path)).toBe(false)
-    expect(TOOLS.some(tool => /datawindow/i.test(tool.id))).toBe(false)
+    // O editor real (Beta) é a única ferramenta DataWindow em TOOLS; o protótipo fictício nunca.
+    expect(TOOLS.filter(tool => /datawindow/i.test(tool.id)).map(tool => tool.id)).toEqual(['datawindow-beta'])
   })
 })
 
