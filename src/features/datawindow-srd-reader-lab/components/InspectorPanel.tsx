@@ -81,7 +81,7 @@ export function InspectorPanel({ document, element, bands, fields, scale, count 
               {look.face.original && available === false && <Note>não instalada neste computador; exibida com {look.face.substitute}</Note>}
             </Row>
             <Row label="Tamanho da fonte">
-              {look.font.source === 'fallback' ? `não convertido (${look.font.reason})` : `${PT.format((look.font.px * POINTS_PER_INCH) / CSS_PX_PER_INCH)} pt`}
+              {look.font.source === 'fallback' ? `não convertido (${look.font.reason})` : `${PT.format((look.font.exactPx * POINTS_PER_INCH) / CSS_PX_PER_INCH)} pt (${PX.format(look.font.px)} px na tela a 100%)`}
             </Row>
             <Row label="Estilo">{styleText(look)}</Row>
             <Row label="Alinhamento">{ALIGN_LABEL[look.align]}</Row>

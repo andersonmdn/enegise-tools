@@ -23,7 +23,7 @@ async function open(text: string, name = 'd_beta_ficticio.srd') {
 
 const canvas = () => within(screen.getByRole('region', { name: 'Visualização do DataWindow' }))
 const details = () => within(screen.getByRole('complementary', { name: 'Detalhes' }))
-const box = (name: string) => document.querySelector<HTMLElement>(`[aria-label$="${name}"] > span`)!
+const box = (name: string) => document.querySelector<HTMLElement>(`[aria-label$="${name}"] > span:not([data-border-frame])`)!
 
 describe('modo Visualizar (padrão do Beta)', () => {
   it('abre só para leitura, com o desenho em destaque e sem ferramentas de edição', async () => {

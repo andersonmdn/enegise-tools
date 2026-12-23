@@ -3,6 +3,7 @@ import type { LabElement } from '@/features/datawindow-srd-reader-lab/model/type
 import { readAttr } from '@/features/datawindow-srd-reader-lab/model/values'
 import {
   describeColor,
+  REFERENCE_COLORS,
   resolveBackground,
   resolveColor,
   resolveColorNumber,
@@ -72,6 +73,16 @@ describe('cores do sistema e transparência (perfil de referência)', () => {
     expect(color).toMatchObject({ representation: 'system', css, confidence: 'reference' })
     expect(color.label).toContain(label)
     expect(color.reason).toMatch(/tema de quem executa/)
+  })
+
+  it('0x08 com bytes baixos não é a barra de rolagem: o valor observado no Painter vira vermelho, os demais ficam sem tradução', () => {
+    expect(resolveColorNumber(134217857)).toMatchObject({ representation: 'system', css: '#ff0000', confidence: 'hypothesis' })
+    expect(resolveColorNumber(134217857).reason).toMatch(/V-04/)
+    expect(resolveColorNumber(0x08000005)).toMatchObject({ representation: 'unknown', css: null, confidence: 'fallback' })
+  })
+
+  it('cores 3D de referência medidas no Painter', () => {
+    expect(REFERENCE_COLORS).toMatchObject({ highlight: '#ffffff', light: '#e3e3e3', shadow: '#a0a0a0', darkShadow: '#696969' })
   })
 
   it('não troca cores do sistema por um cinza único', () => {
