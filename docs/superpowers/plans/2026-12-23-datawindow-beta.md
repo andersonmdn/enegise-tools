@@ -226,5 +226,52 @@ Tecla ContextMenu, Shift+F10, setas, Enter, Esc e retorno do foco ao fechar. Ite
 
 ### Pendente
 
-- CI, PR, merge e deploy: pendentes nesta data.
+- Publicada: commit 493adc9, PR #12, merge 70fc17c em `main`, deploy do GitHub Pages concluído (registro no plano de acompanhamento, 8.1).
+- V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.
+
+## 0.1.0-beta.5 — Padrões de DataWindow
+
+### Objetivo
+
+Analisar uma DataWindow contra um perfil de padrões, apontar divergências e aplicar as configurações recomendadas de forma controlada, inclusive em Columns novas. Nada é inventado: sem informação suficiente, o editor pede o dado ao usuário.
+
+Plano detalhado (arquitetura, decisões 1 a 13, revisões, dívidas e pendências): [`2026-12-23-datawindow-padroes.md`](2026-12-23-datawindow-padroes.md).
+
+### O que foi feito
+
+- Aba **Padrões** no modo Editar, com resumo da análise e lista de divergências por Column.
+- **Perfil JSON local**: o usuário carrega o perfil da equipe no navegador (nada é enviado nem guardado). O repositório traz só um perfil de demonstração fictício.
+- **Classificação** das Columns por estilo de edição e tipo; quando isso não basta, a classificação é pedida ao usuário.
+- **Regras gerais e por categoria**, convertidas em recomendações e operações reais: Initial, Validation Expression, Validation Message, TAG, Format e Alignment, além das propriedades de edição.
+- **Aplicação** individual e em lote, numa única operação do histórico (um Ctrl+Z desfaz o lote), com **prévia** antes de aplicar.
+- Menu de botão direito **"Aplicar padrão à Column"** e **Nova Column com padrão**.
+- Exportação e reimportação preservam as alterações (exercitadas nos testes).
+
+### Informações que exigem entrada manual
+
+Classificação quando estilo e tipo não bastam; NOT NULL; tamanho de numéricos; Format; máscara; valores da CheckBox e estado inicial; DataWindow, Display Column e Data Column da lista; opções por linha; regra de validação; mensagem; TAG; estilo FreeForm ou Tabular.
+
+### Propriedades suportadas (`edit/column-spec.ts`)
+
+- `CONTROL_SPEC_ATTRS` (no controle da Column): `tag`; `edit.limit`, `edit.case`, `edit.autoselect`, `edit.nilisnull`, `edit.required`, `edit.focusrectangle`; `editmask.mask`, `editmask.required`, `editmask.focusrectangle`; família `ddlb.*` (limit, allowedit, case, useasborder, nilisnull, required, vscrollbar); família `dddw.*` (name, displaycolumn, datacolumn, percentwidth, lines, limit, allowedit, case, useasborder, nilisnull, required, vscrollbar); `checkbox.*` (text, on, off, scale, threed, lefttext); `radiobuttons.*` (columns, scale, threed, lefttext).
+- `TABLE_SPEC_ATTRS` (na definição em `table(...)`): `initial`, `validation`, `validationmsg`. Nenhum outro atributo de `table(...)` é tocado.
+
+### Limitações
+
+- Trocar o estilo de edição **recria** a Column.
+- `values` (lista de valores) nunca é criado.
+- Formas gravadas e a localização de `initial`, `validation` e `validationmsg` em `table(...)`: **a confirmar na V-01**.
+- Cores do sistema seguem o perfil de referência (V-04).
+- Nada disso é validação no PowerBuilder.
+
+### Evidências (somente locais)
+
+- `pnpm test:run`: 973/973 testes em 65 arquivos (27,4 s) na revalidação após o ciclo 1; depois, 34/34 nos testes de Padrões após os ajustes do ciclo 2.
+- `pnpm typecheck` ok; `pnpm lint` com 0 erros e 2 avisos preexistentes (`ado-markdown/index.tsx:71` e o `useMemo` de `impact` em `Workspace.tsx`); `pnpm build` ok.
+- Exportação e reimportação: `tests/features/datawindow-srd-reader-lab/standards/standards.test.ts` (cenários A a H) e `standards-panel.test.tsx` (análise, menu contextual, prévia, uma operação, desfazer e refazer, exportar, reimportar, Column nova com padrão, aplicação individual, Ignorar).
+- Revisões: `et-revisor-tecnico` (ciclo 1 CORRIGIR, ciclo 2 APROVADO); `et-revisor-qualidade` (CORRIGIR sem bloqueantes; privacidade sem exposição).
+
+### Publicação
+
+- Pendente: commit, PR, CI, merge e deploy ainda não feitos.
 - V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.

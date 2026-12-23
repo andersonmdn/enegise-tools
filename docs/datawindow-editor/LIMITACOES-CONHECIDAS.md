@@ -48,6 +48,16 @@ A edição (modo **Editar**) é experimental. Um arquivo exportado por ela ainda
 - O menu não aparece em campos de texto: ali vale o menu do navegador.
 - Itens indisponíveis aparecem desabilitados, com o motivo.
 
+### Limitações dos Padrões (0.1.0-beta.5)
+
+- Os padrões vêm de um **perfil em JSON** que a equipe carrega no navegador. O perfil da organização não é publicado; o aplicativo traz só uma demonstração fictícia.
+- O editor **não inventa** valores. Ele pede a informação quando faltam: classificação da Column (quando o estilo e o tipo não bastam), se o campo aceita nulo (NOT NULL), tamanho de campos numéricos, formato, máscara, valores e estado inicial da CheckBox, DataWindow e colunas de exibição e de dados da lista, opções por linha, regra de validação, mensagem, TAG e estilo da tela (FreeForm ou Tabular).
+- Trocar o estilo de edição de uma Column **recria** a Column.
+- A lista de valores (`values`) nunca é criada.
+- Onde o PowerBuilder espera Initial, Validation e Validation Message na definição da tabela, e a forma gravada de alguns atributos, ainda **não foram confirmados** no PowerBuilder. Teste o arquivo exportado antes de usar.
+- As cores do sistema seguem o perfil de referência, ainda sem validação no PowerBuilder.
+- Aplicar um padrão altera o documento de trabalho: revise a prévia e use Ctrl+Z se não gostar do resultado.
+
 ## Privacidade
 
 O arquivo é processado só no navegador; a importação não envia o conteúdo e nada fica guardado. O aplicativo é publicado na internet, e a página não é privada. Extensões do navegador têm regras próprias. O uso com arquivos da empresa depende da política da empresa.
