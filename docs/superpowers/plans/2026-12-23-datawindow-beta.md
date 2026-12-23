@@ -110,7 +110,7 @@ Fora desta entrega (registrado): `downloadBlob` revoga a URL com `setTimeout(…
 
 ## Versão 0.1.0-beta.2 — experiência PO (2026-12-23)
 
-Origem: retorno de uma PO sobre dificuldade de navegação e de leitura das informações. Implementada e revisada na branch `feat/srd-reader-lab`; **CI e deploy ainda não executados** (a registrar depois do PR).
+Origem: retorno de uma PO sobre dificuldade de navegação e de leitura das informações. Implementada e revisada na branch `feat/srd-reader-lab`; **Publicado: commit a737c44, PR #10, merge 1ecb976, deploy concluído.**
 
 ### O que foi feito
 
@@ -142,7 +142,7 @@ Origem: retorno de uma PO sobre dificuldade de navegação e de leitura das info
 - "Mostrar itens técnicos" vale para a árvore e para a lista de campos.
 - Cores do sistema escolhidas viram RGB fixo; borda e alinhamento com códigos fora das listas só no Avançado.
 - O hash de build local reflete o HEAD (com aviso quando há alterações não commitadas).
-- **Pendente:** CI do PR, merge, deploy e confirmação da versão publicada no navegador. V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.
+- **Publicado:** commit a737c44, PR #10, merge 1ecb976, deploy concluído. V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.
 
 ## Versão 0.1.0-beta.3 — crescimento automático do Detail (2026-12-23)
 
@@ -178,6 +178,53 @@ Origem: problema visto numa demonstração para uma PO. Ao arrastar um controle 
 - **Validação manual em navegador real** (build de produção local, Edge headless via DevTools Protocol, SRD sintético `d_grow_ficticio`): versão "Beta 0.1.0-beta.3"; Detail 120 para 214 durante o arraste, Summary 160 para 254, folha 210 para 304; Desfazer volta a 120 e Y 70; Refazer reaplica; nenhuma requisição de rede com conteúdo após a importação (só uma fonte estática do app).
 - Nada disso é validação no PowerBuilder.
 
+### Publicação
+
+- Publicada: commit f58be91, merge 2e93043 do PR #11.
+
+## 0.1.0-beta.4 — menus contextuais
+
+### Objetivo
+
+Menu de botão direito sobre os elementos do desenho, da lista Bandas e controles e do espaço vazio das bandas, executando as operações reais já existentes, sem segunda lógica.
+
+### Arquitetura
+
+- Fluxo: evento contextual, seleção atual, comando existente, `editor.apply`, canvas e painéis.
+- Componente genérico `src/components/ui/context-menu.tsx` sobre `@radix-ui/react-dropdown-menu` (já existente); os itens são só dados.
+- Despacho em `Workspace.runMenuAction` para as funções da barra: `duplicateSelection`, `requestRemove`, align/distribute/equalize, `moveSelectionToBand`, create.
+- `DesignCanvas.onPaperContextMenu` reutiliza `pickAt` para o hit testing do GroupBox; `StructureTree.onContextMenu` cobre a lista.
+
+### Regras de seleção
+
+- Botão direito fora da seleção: seleção única naquele elemento.
+- Dentro de uma seleção múltipla: a seleção é preservada.
+- Em área vazia: limpa a seleção.
+
+### Modos
+
+- Simples: operações do dia a dia.
+- Avançado: o mesmo, mais Ver origem no SRD e diagnósticos.
+- Visualizar: só Ver propriedades e Selecionar banda.
+
+### Teclado
+
+Tecla ContextMenu, Shift+F10, setas, Enter, Esc e retorno do foco ao fechar. Itens indisponíveis são focáveis, com `aria-disabled`.
+
+### Decisões
+
+- Z-order não implementado (mesma justificativa da beta.2).
+- Aviso de lint `react(preserve-manual-memoization)` no `useMemo` `impact` do Workspace aceito: é só lint, o build não usa React Compiler; a regra dispara com a ref e o efeito usados para devolver o foco após o fechamento do menu.
+
+### Evidências (somente locais por enquanto)
+
+- `pnpm test:run`: 937 testes em 63 arquivos (antes das correções de revisão); testes do Beta/DW: 758 em 43 arquivos após as correções; validação final: `pnpm test:run` com 939 testes em 63 arquivos.
+- `typecheck` ok; `lint` com 0 erros, 1 aviso anterior em `ado-markdown` mais o aviso aceito acima; `build` ok.
+- Validação manual em navegador real, com build de produção local, Edge e Chrome headless (Playwright), SRD sintético: 27/27 verificações em cada (menus de elemento, seleção múltipla, GroupBox, espaço vazio, árvore, teclado, menu nativo em campo de texto, sem requisições externas, sem erros no console). Capturas só locais, fora do repositório.
+- Revisões `et-revisor-tecnico` e `et-revisor-qualidade`: ciclo 1 com achados (foco devolvido após clique fora; itens desabilitados não focáveis; janela de supressão do contextmenu; corrida de foco entre menus; `openProperties` na criação), todos corrigidos. Ciclo 2: as duas revisões aprovaram. Aceito como cosmético: criar pelo menu abre o painel Detalhes mesmo quando a criação é recusada ou o diálogo do Compute é cancelado.
+- Nada disso é validação no PowerBuilder.
+
 ### Pendente
 
-- CI, merge e deploy a registrar após o PR.
+- CI, PR, merge e deploy: pendentes nesta data.
+- V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.

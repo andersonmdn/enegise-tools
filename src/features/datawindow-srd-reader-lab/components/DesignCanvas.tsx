@@ -10,7 +10,7 @@ import { cssBorderStyle, cssFill, shapeLook, svgDashArray } from '../rendering/s
 import { editStyle, type CheckBoxLook, type RadioLook } from '../rendering/edit-style'
 import { borderCss, borderKind, outsideFrame, reliefShadow, reliefUnit, staticInteger, textLook, type TextLook } from '../rendering/typography'
 import { fromDisplayX, fromDisplayY, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
-import { bandHeight, isMovable, pickAt, selectModeOf, type CreateKind, type CreateShape, type HitCandidate, type SelectMode } from './canvas-model'
+import { bandHeight, isMovable, pickAt, selectModeOf, type CanvasContextTarget, type CreateKind, type CreateShape, type HitCandidate, type SelectMode } from './canvas-model'
 import { GUTTER } from './zoom'
 
 /**
@@ -82,6 +82,11 @@ interface DesignCanvasProps {
    * nativas; quem recebe grava banda e posição numa operação só.
    */
   onMoveToBand: (changes: ReadonlyMap<string, Geometry>, bandId: string) => void
+  /**
+   * Botão direito na folha: o alvo (pelo hit testing do clique) e o ponto da janela. Sem esta
+   * função, o menu nativo do navegador continua valendo.
+   */
+  onContextMenu?: (target: CanvasContextTarget, point: { readonly x: number; readonly y: number }) => void
   /** Sem mover, redimensionar nem criar: só seleção. */
   readOnly?: boolean
   variant?: CanvasVariant
@@ -446,6 +451,30 @@ export function DesignCanvas(props: DesignCanvasProps) {
     pointerHandled.current = false
   }
 
+  /**
+   * Botão direito: o mesmo hit testing do clique. No GroupBox, o interior entrega o alvo ao
+   * controle de dentro ou ao fundo da banda; só a borda e o título abrem o menu do GroupBox. O
+   * botão direito não inicia gesto nem muda nada do clique esquerdo (`button !== 0` acima).
+   */
+  function onPaperContextMenu(event: ReactMouseEvent) {
+    const handler = props.onContextMenu
+    // Durante um arraste, o menu não abre no meio do gesto.
+    if (bare || !handler || gesture.current?.active) return
+    const [x, y] = local(event)
+    const hit = pickAt(candidates(), x, y)
+    const point = { x: event.clientX, y: event.clientY }
+    if (hit !== null && elementsById.has(hit)) {
+      event.preventDefault()
+      handler({ kind: 'element', id: hit }, point)
+      return
+    }
+    const index = bandAt(y)
+    if (index < 0) return
+    event.preventDefault()
+    const top = sy(tops[index])
+    handler({ kind: 'band', bandId: document.bands[index].id, x: fromDisplayX(scale, x / zoom), y: fromDisplayY(scale, (y - top) / zoom) }, point)
+  }
+
   if (document.bands.length === 0) {
     return <p className="p-4 text-ink-muted">Nenhuma banda declarada: não há área para desenhar.</p>
   }
@@ -484,6 +513,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       data-tool={tool ?? undefined}
       onPointerDown={onPaperPointerDown}
       onClick={onPaperClick}
+      onContextMenu={onPaperContextMenu}
       className={cn('relative shrink-0 touch-none', variant !== 'export' && 'shadow-[0_1px_4px_rgb(0_0_0/0.28)]')}
       style={{
         width: width * zoom,

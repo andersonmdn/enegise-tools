@@ -76,3 +76,16 @@ As duas opções mexem no mesmo documento, usam o mesmo **Desfazer/Refazer** e g
 ### GroupBox
 
 Os elementos dentro de um GroupBox agora podem ser selecionados normalmente. Para selecionar o próprio GroupBox, clique na **borda**, no **título** ou na lista **Bandas e controles**. Também é possível criar novos elementos dentro dele. Ainda não é possível trazer para frente ou enviar para trás.
+
+### Botão direito
+
+No modo Editar, clique com o botão direito para ver as ações do que está sob o ponteiro.
+
+- **Sobre um controle:** propriedades, duplicar, mover para banda e excluir. Se o controle ainda não estava selecionado, ele passa a ser a seleção.
+- **Com vários controles selecionados:** clicar com o botão direito num deles mantém a seleção e mostra alinhar, distribuir e igualar tamanhos.
+- **No espaço vazio de uma banda:** criar controles naquele ponto.
+- **Na lista Bandas e controles:** as mesmas ações, mais **Localizar no desenho**.
+- **Pelo teclado:** tecla de menu ou **Shift+F10**; use setas, Enter e Esc.
+- **No modo Visualizar:** só **Ver propriedades** (num controle) e **Selecionar banda** (no espaço vazio).
+
+Ações indisponíveis aparecem desabilitadas, com o motivo.

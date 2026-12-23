@@ -6,9 +6,9 @@ import { BUILD_INFO } from '../build-info'
  * (`docs/datawindow-editor/CHANGELOG.md`) precisa começar por esta versão; um teste confere, e as
  * notas mostradas em "Sobre esta versão" são lidas dele no build.
  */
-export const BETA_VERSION = '0.1.0-beta.3'
+export const BETA_VERSION = '0.1.0-beta.4'
 
-/** Texto curto da identificação: "Beta 0.1.0-beta.3 · build 1a2b3c4" (commit do build, quando houver). */
+/** Texto curto da identificação: "Beta 0.1.0-beta.4 · build 1a2b3c4" (commit do build, quando houver). */
 export function versionLabel(): string {
   return `Beta ${BETA_VERSION}${BUILD_INFO.commit ? ` · build ${BUILD_INFO.commit}` : ''}`
 }
