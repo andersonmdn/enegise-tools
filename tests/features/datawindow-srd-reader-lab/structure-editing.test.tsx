@@ -74,17 +74,17 @@ async function setField(user: User, label: string, value: string) {
 
 describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
   it('lista os campos, insere uma Column para um campo sem objeto visual, edita, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
-    await user.click(side().getByRole('tab', { name: 'Campos (4)' }))
-    const fields = within(side().getByRole('region', { name: 'Campos da fonte de dados' }))
-    expect(fields.getByText('id 3 · decimal(2)')).toBeInTheDocument()
+    await user.click(side().getByRole('tab', { name: 'Campos de dados (4)' }))
+    const fields = within(side().getByRole('region', { name: 'Campos de dados' }))
+    expect(fields.getByText('Número decimal (2 casas)')).toBeInTheDocument()
     expect(fields.getAllByText('Não usado no layout')).toHaveLength(2)
 
     // Etapa 7: campo já representado aceita outro objeto visual.
     const used = fields.getByRole('button', { name: 'Inserir outro objeto de nome_ficticio no layout' })
     expect(used).not.toHaveAttribute('aria-disabled')
-    expect(fields.getAllByTestId('field-usage-count').map((node) => node.textContent?.split(' ')[0])).toEqual(['1×', '1×', '0×', '0×'])
+    expect(fields.getAllByTestId('field-usage-count').map((node) => node.dataset.count)).toEqual(['1', '1', '0', '0'])
 
     await user.click(fields.getByRole('button', { name: 'Inserir valor no layout' }))
     expect(screen.getByRole('note')).toHaveTextContent(/Inserir Column valor/)
@@ -101,7 +101,7 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
     await setField(user, 'Ordem de tabulação (tabsequence)', '30')
 
     // O campo passa a constar como usado (1 objeto), e a inserção oferece outro objeto.
-    expect(within(side().getByRole('region', { name: 'Campos da fonte de dados' })).getByRole('button', { name: 'Inserir outro objeto de valor no layout' })).not.toHaveAttribute('aria-disabled')
+    expect(within(side().getByRole('region', { name: 'Campos de dados' })).getByRole('button', { name: 'Inserir outro objeto de valor no layout' })).not.toHaveAttribute('aria-disabled')
 
     // Undo: tabsequence, formato e a Column; Redo devolve tudo.
     await user.click(undo())
@@ -114,8 +114,8 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
     // A definição da fonte de dados é a mesma, byte a byte no texto.
     expect(text).toContain(STRUCTURE_TABLE)
     expect(text).toContain('column(band=detail id=3 alignment="0" tabsequence=30 border="0" color="0" x="200" y="70" height="16" width="150" format="#,##0.00" name=valor ')
-    await user.click(side().getByRole('tab', { name: 'Campos (4)' }))
-    expect(within(side().getByRole('region', { name: 'Campos da fonte de dados' })).getAllByText('Não usado no layout')).toHaveLength(1)
+    await user.click(side().getByRole('tab', { name: 'Campos de dados (4)' }))
+    expect(within(side().getByRole('region', { name: 'Campos de dados' })).getAllByText('Não usado no layout')).toHaveLength(1)
     await user.click(control('Coluna valor'))
     expect(details().getByRole('textbox', { name: 'Formato' })).toHaveValue('#,##0.00')
   })
@@ -123,7 +123,7 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
 
 describe('Cenário B: Compute', () => {
   it('cria com a expressão informada, edita posição e formato, exporta e preserva a expressão', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
 
     // Cancelar o diálogo não cria nada.
@@ -165,7 +165,7 @@ describe('Cenário B: Compute', () => {
 
 describe('Cenário C: controles adicionais pela paleta', () => {
   it('cria Button e Ellipse a partir de modelos do arquivo, edita, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
     // Sem modelo no arquivo, Line usa o modelo sintético (etapa 7).
     expect(layoutBar().getByRole('button', { name: 'Criar Line' })).not.toHaveAttribute('aria-disabled')
@@ -198,7 +198,7 @@ describe('Cenário C: controles adicionais pela paleta', () => {
 
 describe('Cenário D: dependências antes de excluir', () => {
   it('bloqueia o que quebraria referências, avisa o que não quebra e exclui só depois de confirmar', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
 
     // Compute citado por outro Compute: bloqueado, documento intacto.
@@ -236,7 +236,7 @@ describe('Cenário D: dependências antes de excluir', () => {
     expect(text).not.toContain('column(band=detail id=2')
     expect(text).toContain(STRUCTURE_TABLE)
     expect(text).toContain('expression="sum(quantidade for all)"')
-    await user.click(side().getByRole('tab', { name: 'Campos (4)' }))
-    expect(within(side().getByRole('region', { name: 'Campos da fonte de dados' })).getByRole('button', { name: 'Inserir quantidade no layout' })).not.toHaveAttribute('aria-disabled')
+    await user.click(side().getByRole('tab', { name: 'Campos de dados (4)' }))
+    expect(within(side().getByRole('region', { name: 'Campos de dados' })).getByRole('button', { name: 'Inserir quantidade no layout' })).not.toHaveAttribute('aria-disabled')
   })
 })

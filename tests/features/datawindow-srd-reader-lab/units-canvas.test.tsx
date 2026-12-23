@@ -45,7 +45,7 @@ afterEach(() => {
 })
 
 async function open(text: string) {
-  render(<SrdReaderLabPage initialMode="edit" />)
+  render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
   const user = userEvent.setup()
   await user.upload(screen.getByLabelText('Arquivo SRD'), new File([utf8(text)], 'd_unidades_ficticio.srd'))
   await screen.findByRole('navigation', { name: 'Estrutura do DataWindow' })

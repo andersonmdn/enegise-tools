@@ -23,7 +23,9 @@ O arquivo é lido só no seu navegador. A importação não envia o conteúdo, e
 - A faixa à esquerda mostra as bandas (Header, Detail, Summary, Footer, grupos). Clique numa banda para selecioná-la.
 - **Banda → ir para…** leva direto a uma banda.
 - **PageDown/PageUp** ou as setas passam de um elemento para o próximo.
-- O botão de painel à esquerda mostra a estrutura (lista de elementos).
+- O painel à esquerda tem a lista **Bandas e controles**: mostra só as bandas do documento e, em cada uma, os elementos que aparecem no desenho. Clique num item para selecioná-lo no desenho.
+- Marque **Mostrar itens técnicos** se precisar ver o restante (dados do arquivo, fonte de dados, colunas da tabela, grupos). Nada é apagado por estar oculto; se o item selecionado for técnico, a lista avisa.
+- A versão da ferramenta aparece ao lado do nome, na barra superior (por exemplo, "Beta 0.1.0-beta.2"). Clique nela para abrir **Sobre esta versão**, com as novidades, o código do build e as limitações.
 
 ## 5. Como usar o zoom
 
@@ -57,3 +59,20 @@ Descreva o que esperava ver e o que apareceu, o tipo de elemento (texto, coluna,
 ## Edição (experimental)
 
 O modo **Editar (experimental)** permite mover, criar, excluir e alterar propriedades e exportar um novo `.srd`. Ainda não tem validação completa no PowerBuilder: use só para testes.
+
+### Campos de dados
+
+No modo Editar, a aba **Campos de dados** lista os campos do documento com o tipo em palavras comuns (por exemplo, "Texto (até 10 caracteres)") e se o campo é usado no desenho ("Usado 2 vezes no layout" ou "Não usado no layout"). O botão **Inserir** coloca o campo no desenho. No modo Visualizar, o campo aparece nas propriedades da coluna selecionada.
+
+### Propriedades: Simples e Avançado
+
+No modo Editar, o painel de propriedades tem duas opções:
+
+- **Simples** (padrão): só o que normalmente se altera num protótipo, com nomes comuns. Conteúdo (texto exibido, título, formato), Aparência (fonte, tamanho, negrito, itálico, sublinhado, alinhamento, cores, borda, linha, mostrar elemento) e Layout (largura, altura e posição). Para uma coluna, há também as informações do campo, só para leitura.
+- **Avançado**: o painel técnico completo, para quem conhece o PowerBuilder.
+
+As duas opções mexem no mesmo documento, usam o mesmo **Desfazer/Refazer** e geram a mesma exportação. Se um valor não puder ser alterado com segurança no Simples (por exemplo, valores que dependem de condições), o painel indica **Ver no modo Avançado**.
+
+### GroupBox
+
+Os elementos dentro de um GroupBox agora podem ser selecionados normalmente. Para selecionar o próprio GroupBox, clique na **borda**, no **título** ou na lista **Bandas e controles**. Também é possível criar novos elementos dentro dele. Ainda não é possível trazer para frente ou enviar para trás.

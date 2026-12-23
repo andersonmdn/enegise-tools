@@ -34,6 +34,61 @@ function bottomOf(geometry: Geometry): number {
   return geometry.kind === 'box' ? geometry.y + geometry.height : Math.max(geometry.y1, geometry.y2)
 }
 
+/** Retângulo em pixels de tela, relativo à folha. */
+export interface HitRect {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+/** Controle desenhado candidato a receber um clique, na ordem do desenho (o último fica por cima). */
+export interface HitCandidate {
+  readonly id: string
+  readonly rect: HitRect
+  readonly groupbox: boolean
+  /** GroupBox: altura da faixa do título, em pixels de tela, onde ele também é selecionável. */
+  readonly titleBand: number
+}
+
+/** Largura da borda do GroupBox, em pixels de tela, que seleciona o próprio GroupBox. */
+export const GROUPBOX_EDGE_PX = 6
+
+function contains(rect: HitRect, x: number, y: number): boolean {
+  return x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height
+}
+
+/** O ponto está na borda ou na faixa do título do GroupBox, e não no interior? */
+export function onGroupBoxEdge(candidate: HitCandidate, x: number, y: number, edge = GROUPBOX_EDGE_PX): boolean {
+  const { rect } = candidate
+  if (!contains(rect, x, y)) return false
+  return (
+    x <= rect.left + edge ||
+    x >= rect.left + rect.width - edge ||
+    y <= rect.top + Math.max(candidate.titleBand, edge) ||
+    y >= rect.top + rect.height - edge
+  )
+}
+
+/**
+ * Hit testing do desenho. O GroupBox é uma moldura de agrupamento: o interior deixa o clique
+ * passar para os controles dentro dele. Ordem de prioridade:
+ * 1. o controle comum (não GroupBox) de cima que contém o ponto;
+ * 2. o GroupBox de cima cuja borda ou título contém o ponto;
+ * 3. nenhum (`null`): o clique vale como clique no fundo da banda (seleção por área, criação).
+ */
+export function pickAt(candidates: readonly HitCandidate[], x: number, y: number): string | null {
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const candidate = candidates[index]
+    if (!candidate.groupbox && contains(candidate.rect, x, y)) return candidate.id
+  }
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const candidate = candidates[index]
+    if (candidate.groupbox && onGroupBoxEdge(candidate, x, y)) return candidate.id
+  }
+  return null
+}
+
 /** Controles com geometria literal podem ser movidos; tipos sem representação, não. */
 export function isMovable(element: LabElement): boolean {
   return element.category === 'control' && element.geometry !== null

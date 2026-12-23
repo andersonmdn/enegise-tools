@@ -1,5 +1,51 @@
-/** Versão do Beta exibida na interface e registrada no changelog (`docs/datawindow-editor/CHANGELOG.md`). */
-export const BETA_VERSION = '0.1.0-beta.1'
+import changelog from '../../../../docs/datawindow-editor/CHANGELOG.md?raw'
+import { BUILD_INFO } from '../build-info'
+
+/**
+ * Versão do Beta: fonte única para a interface. O changelog público
+ * (`docs/datawindow-editor/CHANGELOG.md`) precisa começar por esta versão; um teste confere, e as
+ * notas mostradas em "Sobre esta versão" são lidas dele no build.
+ */
+export const BETA_VERSION = '0.1.0-beta.2'
+
+/** Texto curto da identificação: "Beta 0.1.0-beta.2 · build 1a2b3c4" (commit do build, quando houver). */
+export function versionLabel(): string {
+  return `Beta ${BETA_VERSION}${BUILD_INFO.commit ? ` · build ${BUILD_INFO.commit}` : ''}`
+}
+
+export interface ReleaseNotes {
+  readonly version: string
+  readonly date: string | null
+  readonly sections: readonly HelpSection[]
+}
+
+/** Seção `## <versão> — <data>` do changelog, com os itens de cada `###`, sem marcação Markdown. */
+export function releaseNotes(markdown: string, version: string): ReleaseNotes | null {
+  const lines = markdown.split(/\r?\n/)
+  // Versão inteira: `0.1.0-beta.2` não casa `0.1.0-beta.20`.
+  const start = lines.findIndex((line) => line === `## ${version}` || line.startsWith(`## ${version} `))
+  if (start < 0) return null
+  const date = /—\s*(\S+)\s*$/.exec(lines[start])?.[1] ?? null
+  const sections: { title: string; items: string[] }[] = []
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('## ')) break
+    if (line.startsWith('### ')) sections.push({ title: line.slice(4).trim(), items: [] })
+    else if (line.startsWith('- ') && sections.length > 0) sections[sections.length - 1].items.push(plain(line.slice(2)))
+  }
+  return { version, date, sections: sections.filter((section) => section.items.length > 0) }
+}
+
+function plain(text: string): string {
+  return text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim()
+}
+
+/** Notas desta versão, lidas do changelog no build. */
+export const RELEASE_NOTES = releaseNotes(changelog, BETA_VERSION)
+
+/** Versão mais recente registrada no changelog (para o teste de sincronização). */
+export function latestChangelogVersion(markdown: string = changelog): string | null {
+  return /^## (\S+)/m.exec(markdown)?.[1] ?? null
+}
 
 export interface HelpSection {
   readonly title: string
@@ -26,6 +72,8 @@ export const QUICK_GUIDE: readonly HelpSection[] = [
     title: 'Navegar e dar zoom',
     items: [
       'Use os botões de zoom ou "Ajustar" para caber na largura. A faixa à esquerda mostra as bandas; clique numa banda para selecioná-la.',
+      'O botão "Estrutura" abre a lista "Bandas e controles": cada banda com os elementos visuais dela. "Mostrar itens técnicos" inclui fonte de dados, metadados e instruções sem desenho.',
+      'Dentro de uma caixa de grupo (GroupBox), clique direto no campo ou texto para selecioná-lo; a caixa é selecionada pela borda, pelo título ou pela lista.',
       'PageDown e PageUp, ou as setas, passam de um elemento para o próximo.',
     ],
   },
@@ -62,6 +110,7 @@ export const QUICK_GUIDE: readonly HelpSection[] = [
     title: 'Edição (experimental)',
     items: [
       'O modo "Editar (experimental)" permite mover, criar, excluir e alterar propriedades e exportar um novo .srd. Ainda não tem validação no PowerBuilder: use só para testes.',
+      'No painel de propriedades, "Simples" mostra texto, fonte, cores, alinhamento, borda, visibilidade e tamanho com nomes comuns; "Avançado" mostra todas as propriedades do SRD. Os dois alteram o mesmo documento, e Ctrl+Z desfaz em qualquer um.',
     ],
   },
   {

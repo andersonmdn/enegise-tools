@@ -77,6 +77,7 @@ import { FieldsPanel } from './FieldsPanel'
 import { FileSummary } from './FileSummary'
 import { LayoutToolbar, type ToolbarAction } from './LayoutToolbar'
 import { PropertiesPanel } from './PropertiesPanel'
+import { SimplePropertiesPanel } from './SimplePropertiesPanel'
 import { areaSelection, EMPTY_SELECTION, liveSelection, nextSelection, single, type Selection } from './selection'
 import { SourcePanel } from './SourcePanel'
 import { StatusBar, type StatusMessage } from './StatusBar'
@@ -162,8 +163,14 @@ interface WorkspaceProps {
   onStatusChange: (status: DocumentStatus) => void
   /** Visualizar (padrão do Beta, somente leitura) ou Editar (experimental). */
   initialMode?: WorkspaceMode
+  /** Experiência inicial de árvore e propriedades: Simples (PO, padrão) ou Avançado (técnico). */
+  initialDetail?: DetailLevel
   onHelp: () => void
+  onAbout: () => void
 }
+
+/** Nível de detalhe: Simples (PO) ou Avançado (técnico). Só muda a apresentação. */
+export type DetailLevel = 'simple' | 'advanced'
 
 /**
  * Editor experimental no layout do protótipo: barra do documento, ferramentas, barra de layout,
@@ -174,7 +181,7 @@ interface WorkspaceProps {
  * nenhuma edição muda. A **referência** da seleção recebe as alças, o foco do teclado e serve de
  * base para alinhar e igualar dimensões.
  */
-export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode = 'view', onHelp }: WorkspaceProps) {
+export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode = 'view', initialDetail = 'simple', onHelp, onAbout }: WorkspaceProps) {
   const editor = useEditor(result)
   const { document } = editor
   const elementsById = useMemo(() => indexElements(document), [document])
@@ -214,6 +221,13 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   /** Campo de `table(...)` da ferramenta de inserção de Column. */
   const [toolField, setToolField] = useState<number | null>(null)
   const [leftTab, setLeftTab] = useState<LeftTab>('tree')
+  /** Árvore com os itens técnicos (fonte de dados, metadados, instruções sem desenho). Só muda a lista. */
+  const [technicalTree, setTechnicalTree] = useState(initialDetail === 'advanced')
+  /**
+   * Apresentação das propriedades no modo Editar: Simples (PO, padrão) ou Avançado (técnico).
+   * Só muda o que o painel mostra: documento, seleção e histórico são os mesmos.
+   */
+  const [propertiesView, setPropertiesView] = useState<DetailLevel>(initialDetail)
   const shownLeftTab: LeftTab = viewing ? 'tree' : leftTab
   const [pending, setPending] = useState<PendingValue | null>(null)
   const [pendingError, setPendingError] = useState<string | null>(null)
@@ -328,6 +342,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     if (diagnostic.elementId === null || !elementsById.has(diagnostic.elementId)) return
     select(diagnostic.elementId, 'outside', 'replace', diagnostic.id)
     setTab(viewing ? 'inspect' : 'properties')
+    // Diagnóstico é informação técnica: o navegador entre eles fica no modo Avançado.
+    if (!viewing) setPropertiesView('advanced')
   }
 
   function navigate(direction: 1 | -1) {
@@ -801,6 +817,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
         onOpen={onOpen}
         onClose={onClose}
         onHelp={onHelp}
+        onAbout={onAbout}
         onExport={() => setExporting(editor.exportFile())}
         mode={mode}
         onModeChange={changeMode}
@@ -849,8 +866,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
             <div role="tablist" aria-label="Painel lateral" className="flex shrink-0 gap-0.5 border-b p-1.5">
               {(
                 [
-                  { id: 'tree', label: 'Estrutura' },
-                  { id: 'fields', label: `Campos (${fields.length})` },
+                  { id: 'tree', label: 'Bandas e controles' },
+                  { id: 'fields', label: `Campos de dados (${fields.length})` },
                 ] as const
               )
                 // Visualizar: a aba Campos só serve para inserir no layout.
@@ -879,10 +896,13 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                 selectedId={selectedId}
                 revealToken={revealToken}
                 warned={warned}
+                technical={technicalTree}
+                onTechnicalChange={setTechnicalTree}
                 onSelect={(id, mode) => select(id, 'outside', mode)}
               />
             ) : (
               <FieldsPanel
+                technical={technicalTree}
                 fields={fields}
                 elementsById={elementsById}
                 insertProblem={fieldProblem}
@@ -981,12 +1001,52 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                   </div>
                 </>
               )}
-              {activeTab === 'properties' && selectedElements.length > 0 && selectedElements.every((element) => element.category === 'control') && (
-                <BandMover bands={bandOptions} current={currentBand} problem={bandProblem} count={selectedElements.length} onMove={moveSelectionToBand} />
+              {activeTab === 'properties' && (
+                <div role="group" aria-label="Apresentação das propriedades" className="flex items-center gap-2 border-b px-3 py-1.5">
+                  <span className="text-[11px] text-ink-faint">Mostrar</span>
+                  <div className="flex rounded-md border border-line p-0.5">
+                    {(
+                      [
+                        { id: 'simple', label: 'Simples', title: 'Propriedades principais, com nomes em linguagem comum' },
+                        { id: 'advanced', label: 'Avançado', title: 'Todas as propriedades, com nomes técnicos, origem no SRD e limitações' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={propertiesView === item.id}
+                        title={item.title}
+                        onClick={() => setPropertiesView(item.id)}
+                        className={cn(
+                          'focus-ring rounded px-2 py-0.5 text-xs font-medium transition-colors coarse:py-2',
+                          propertiesView === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
+              {activeTab === 'properties' &&
+                propertiesView === 'advanced' &&
+                selectedElements.length > 0 &&
+                selectedElements.every((element) => element.category === 'control') && (
+                  <BandMover bands={bandOptions} current={currentBand} problem={bandProblem} count={selectedElements.length} onMove={moveSelectionToBand} />
+                )}
               {activeTab === 'properties' &&
                 (selectedElements.length > 1 ? (
                   <BatchPropertiesPanel elements={selectedElements} onApply={applyBatch} onSelectOne={(id) => select(id, 'outside')} />
+                ) : propertiesView === 'simple' ? (
+                  <SimplePropertiesPanel
+                    element={selected}
+                    field={selected ? fieldOfColumn(fields, selected) : null}
+                    unitLabel={scale.unitLabel}
+                    originalRaw={(attrIndex) => (selected ? editor.originalRaw({ itemKey: selected.id, attrIndex }) : null)}
+                    newline={newline}
+                    onCommit={commitField}
+                    onAdvanced={() => setPropertiesView('advanced')}
+                  />
                 ) : (
                   <>
                     {activeDiagnostic && (

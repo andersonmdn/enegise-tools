@@ -58,7 +58,7 @@ async function exportFile(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Editor de SRD: ciclo completo de edição', () => {
   it('edita texto, X, Y, largura e altura de um Text, exporta e a reimportação confirma', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const original = utf16(LAB_SRD, 'le')
     const user = await open(original)
     expect(docState()).toHaveTextContent('Original')
@@ -99,7 +99,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('Column e Line: geometria pelo painel; o original fica preservado', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Coluna SEGREDO_NOME' }))
     await setField(user, 'X', '40')
@@ -119,7 +119,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('desfazer e refazer; nova alteração depois de desfazer descarta o refazer', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Texto t_nome' }))
     await setField(user, 'X', '50')
@@ -147,7 +147,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('valor inválido não entra no documento e é explicado', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Texto t_nome' }))
     await setField(user, 'X', '1,5')
@@ -157,7 +157,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('mover e redimensionar no desenho usam o mesmo histórico', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     const node = () => canvas().getByRole('button', { name: 'Texto t_nome' })
     fireEvent.pointerDown(node(), { button: 0, clientX: 100, clientY: 100 })
@@ -181,7 +181,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('o clique que termina um arraste fora do controle não desfaz a seleção', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await open(utf8(LAB_SRD))
     const node = () => canvas().getByRole('button', { name: 'Texto t_nome' })
     fireEvent.pointerDown(node(), { button: 0, clientX: 100, clientY: 100 })
@@ -194,7 +194,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('com o diálogo de exportação aberto, atalhos não mudam o documento', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Texto t_nome' }))
     await setField(user, 'X', '90')
@@ -208,7 +208,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
   })
 
   it('pede confirmação antes de descartar alterações não exportadas; restaurar volta ao original', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Texto t_nome' }))
     await setField(user, 'X', '70')
@@ -240,7 +240,7 @@ describe('Editor de SRD: ciclo completo de edição', () => {
       ...(['log', 'info', 'warn', 'error', 'debug'] as const).map((method) => vi.spyOn(console, method)),
     ]
     const before = window.location.href
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf8(LAB_SRD))
     await user.click(canvas().getByRole('button', { name: 'Texto t_nome' }))
     await setField(user, 'Texto', 'SEGREDO_EDITADO')

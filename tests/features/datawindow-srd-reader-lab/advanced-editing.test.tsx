@@ -74,7 +74,7 @@ async function valueOf(user: User, name: string, label: string) {
 
 describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   it('move três controles juntos, mantém as distâncias, desfaz e refaz de uma vez e exporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     await addToSelection(user, control('Texto t_b'))
@@ -116,7 +116,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   })
 
   it('perder o foco encerra a entrada do Undo mesmo sem keyup', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     fireEvent.keyDown(control('Texto t_a'), { key: 'ArrowRight' })
@@ -129,7 +129,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   })
 
   it('setas não movem nada enquanto o usuário digita no painel', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     const field = details().getByRole('textbox', { name: 'Texto' })
@@ -140,7 +140,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   })
 
   it('arrasta a seleção inteira com o mouse e Esc cancela um arraste em andamento', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     await addToSelection(user, control('Texto t_b'))
@@ -166,7 +166,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   })
 
   it('redimensiona a seleção em conjunto pela alça da referência', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     await addToSelection(user, control('Texto t_b'))
@@ -181,7 +181,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
   })
 
   it('seleciona por área e com Shift na árvore', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     const paper = screen.getByTestId('design-paper')
     // Banda header ocupa 0..40; detail começa em 40. Área cobre t_a (10,44) e t_b (30,70).
@@ -210,7 +210,7 @@ describe('Cenário A: seleção múltipla e movimento pelo teclado', () => {
 
 describe('Cenário B: alinhamento e distribuição', () => {
   it('alinha à esquerda pela referência, distribui verticalmente e a reimportação confirma', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     // Indisponível com um controle só: explica o motivo.
     await user.click(control('Texto t_b'))
@@ -241,7 +241,7 @@ describe('Cenário B: alinhamento e distribuição', () => {
   })
 
   it('recusa alinhar controles de bandas diferentes, com o motivo', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     await addToSelection(user, control('Texto t_titulo'))
@@ -253,7 +253,7 @@ describe('Cenário B: alinhamento e distribuição', () => {
 
 describe('Cenário C: edição de propriedades em conjunto', () => {
   it('mostra valores mistos, aplica a todos, desfaz e refaz como uma operação e exporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     await addToSelection(user, control('Texto t_b'))
@@ -291,7 +291,7 @@ describe('Cenário C: edição de propriedades em conjunto', () => {
   })
 
   it('sem propriedades em comum, explica e oferece a seleção individual', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(tree().getByRole('button', { name: 'Detail' }))
     await addToSelection(user, tree().getByRole('button', { name: 'Texto t_a' }))
@@ -304,7 +304,7 @@ describe('Cenário C: edição de propriedades em conjunto', () => {
 
 describe('Cenário D: inclusão de propriedade ausente', () => {
   it('inclui font.italic num Text que não o tinha, altera o valor, desfaz e a reimportação confirma', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_a'))
     expect(details().queryByRole('switch', { name: 'Itálico (font.italic)' })).not.toBeInTheDocument()
@@ -341,7 +341,7 @@ describe('Cenário D: inclusão de propriedade ausente', () => {
 
 describe('Cenário E: duplicação e exclusão', () => {
   it('duplica um Text com identidade própria, altera a cópia, exclui outro, desfaz a exclusão e exporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Texto t_b'))
     await user.keyboard('{Control>}d{/Control}')
@@ -386,7 +386,7 @@ describe('Cenário E: duplicação e exclusão', () => {
   })
 
   it('exclui vários com confirmação; a definição da coluna (table) permanece', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     await user.click(control('Coluna campo_a'))
     await addToSelection(user, control('Retângulo r_caixa'))
@@ -403,7 +403,7 @@ describe('Cenário E: duplicação e exclusão', () => {
 
 describe('Cenário F: criação de controles', () => {
   it('cria Text, Line e Rectangle a partir de modelos do próprio arquivo, edita e exporta', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await open(utf16(LAYOUT_SRD, 'le'))
     const paper = () => screen.getByTestId('design-paper')
 
@@ -451,7 +451,7 @@ describe('Cenário F: criação de controles', () => {
   })
 
   it('sem modelo do tipo no arquivo e sem modelo sintético (Button), a criação fica indisponível com o motivo', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await open(utf16(LAYOUT_SRD, 'le'))
     const button = layoutBar().getByRole('button', { name: 'Criar Button' })
     expect(button).toHaveAttribute('aria-disabled', 'true')

@@ -214,6 +214,36 @@ export const REPEAT_SRD = REPEAT_SRD_LINES.join('\r\n')
 /** Trecho de `table(...)` do documento acima, para conferir que nunca muda. */
 export const REPEAT_TABLE = REPEAT_SRD_LINES.slice(7, 11).join('\r\n')
 
+/**
+ * Documento fictício da experiência PO (0.1.0-beta.2), em `units=1` (a 100%, pixels = valores
+ * nativos). Bandas no desenho: header 0–30, detail 30–180. Cada linha cobre um caso:
+ * - gb_dados vem **depois** de campo_codigo e t_rotulo no arquivo: é desenhado por cima deles e
+ *   cobre toda a área (10–210 × 10–110 na banda detail);
+ * - c_total (Compute) fica fora do GroupBox; campo_extra não tem objeto visual;
+ * - table, retrieve e htmltable são itens técnicos (fora da lista simples).
+ */
+export const GROUPBOX_SRD_LINES = [
+  '$PBExportHeader$d_grupo_ficticio.srd',
+  'release 22;',
+  'datawindow(units=1 timer_interval=0 color=16777215 processing=0 )',
+  'header(height=30 color="536870912" )',
+  'summary(height=0 color="536870912" )',
+  'footer(height=0 color="536870912" )',
+  'detail(height=150 color="536870912" )',
+  'table(column=(type=char(10) updatewhereclause=yes name=campo_codigo dbname="cadastro_ficticio.campo_codigo" )',
+  ' column=(type=decimal(2) updatewhereclause=yes name=campo_extra dbname="cadastro_ficticio.campo_extra" )',
+  ' retrieve="SELECT campo_codigo, campo_extra FROM cadastro_ficticio" )',
+  'text(band=header alignment="0" text="Cadastro" border="0" color="0" x="10" y="6" height="16" width="120" font.face="Arial" font.height="-10" font.weight="400" name=t_cabecalho visible="1" )',
+  'column(band=detail id=1 alignment="0" tabsequence=10 border="0" color="0" x="20" y="30" height="16" width="80" format="[general]" name=campo_codigo visible="1" edit.limit=10 font.face="Arial" font.height="-10" font.weight="400" )',
+  'text(band=detail alignment="0" text="Rotulo" border="0" color="0" x="20" y="60" height="16" width="80" font.face="Arial" font.height="-10" font.weight="400" name=t_rotulo visible="1" )',
+  'groupbox(band=detail text="Dados" border="5" color="0" x="10" y="10" height="100" width="200" name=gb_dados visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'compute(band=detail alignment="1" expression="campo_codigo + 1" border="0" color="0" x="250" y="30" height="16" width="80" format="[general]" name=c_total visible="1" font.face="Arial" font.height="-10" font.weight="400" )',
+  'htmltable(border="1" )',
+  '',
+]
+
+export const GROUPBOX_SRD = GROUPBOX_SRD_LINES.join('\r\n')
+
 /** Só bandas, `table(...)` e nenhum controle: criação toda por modelo sintético. */
 export const EMPTY_LAYOUT_SRD = [
   'release 22;',

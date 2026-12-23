@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SrdReaderLabPage from '@/features/datawindow-srd-reader-lab'
+import { BETA_VERSION } from '@/features/datawindow-srd-reader-lab/components/beta'
 import { INVALID_SRD, LAB_SRD, SECRET, SMALL_SRD, utf16, utf8 } from './fixtures'
 
 function srdFile(bytes: Uint8Array, name = 'd_lab_ficticio.srd'): File {
@@ -20,7 +21,8 @@ const details = () => within(screen.getByRole('complementary', { name: 'Detalhes
 describe('Leitor de SRD (laboratório): estados', () => {
   it('começa sem arquivo, explicando como abrir, com a identificação Beta e o aviso de processamento local', () => {
     render(<SrdReaderLabPage />)
-    expect(screen.getByRole('heading', { level: 1, name: /DataWindow Editor\s*Beta/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'DataWindow Editor' })).toBeInTheDocument()
+    expect(screen.getByTestId('beta-version')).toHaveTextContent(`Beta ${BETA_VERSION}`)
     expect(screen.getByText(/Beta · versão/)).toBeInTheDocument()
     expect(screen.getByText('Nenhum arquivo aberto')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /Veja um DataWindow sem abrir o PowerBuilder/ })).toBeInTheDocument()
@@ -34,7 +36,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('abre o arquivo escolhido e mostra o documento real, não dados de exemplo', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await openFile(srdFile(utf16(LAB_SRD, 'le')))
 
     expect(await screen.findByText('Documento carregado com limitações')).toBeInTheDocument()
@@ -50,7 +52,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('seleciona pelo desenho e mostra as propriedades', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await canvas().findByRole('button', { name: 'Texto t_nome' }))
 
@@ -64,7 +66,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('seleciona pela árvore e explica propriedade não interpretada', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await tree().findByRole('button', { name: /Texto t_dinamico/ }))
 
@@ -74,7 +76,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('liga a coluna à fonte de dados', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await canvas().findByRole('button', { name: 'Coluna SEGREDO_NOME' }))
     expect(within(details().getByRole('region', { name: 'Campo de dados' })).getByText('char(20)')).toBeInTheDocument()
@@ -83,7 +85,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('mostra os diagnósticos por categoria e leva ao elemento', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await details().findByRole('tab', { name: /Diagnósticos/ }))
 
@@ -96,7 +98,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('mostra codificação, BOM e quebras de linha do arquivo', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf16(LAB_SRD, 'be')))
     await user.click(await details().findByRole('tab', { name: 'Arquivo' }))
     expect(details().getByText('UTF-16 BE')).toBeInTheDocument()
@@ -105,7 +107,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('fechar descarta o documento e volta ao início', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await screen.findByText('Documento carregado com limitações')
     await user.click(screen.getByRole('button', { name: 'Fechar' }))
@@ -116,7 +118,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
   })
 
   it('abrir outro arquivo substitui documento, seleção e diagnósticos', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await canvas().findByRole('button', { name: 'Texto t_nome' }))
     await openFile(srdFile(utf8(SMALL_SRD), 'd_outro.srd'), user)
@@ -131,7 +133,7 @@ describe('Leitor de SRD (laboratório): estados', () => {
 
 describe('Leitor de SRD (laboratório): nenhuma instrução fica fora da árvore', () => {
   it('banda repetida aparece numa seção própria', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await openFile(srdFile(utf8('detail(height=10 )\ndetail(height=20 )')))
     await screen.findByRole('navigation', { name: 'Estrutura do DataWindow' })
     expect(tree().getByRole('heading', { name: 'Instruções sem lugar na estrutura' })).toBeInTheDocument()
@@ -156,7 +158,7 @@ describe('Leitor de SRD (laboratório): leitura demorada', () => {
   }
 
   it('mostra o processamento e descarta o resultado de um arquivo já substituído', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const first = slowFile('d_primeiro.srd', utf8(LAB_SRD))
     choose(first.file)
     expect(await screen.findByText(/Lendo e interpretando d_primeiro\.srd/)).toBeInTheDocument()
@@ -173,7 +175,7 @@ describe('Leitor de SRD (laboratório): leitura demorada', () => {
   })
 
   it('fechar durante a leitura descarta o resultado que chegar depois', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const slow = slowFile('d_primeiro.srd', utf8(LAB_SRD))
     choose(slow.file)
     await screen.findByText(/Lendo e interpretando/)
@@ -185,7 +187,7 @@ describe('Leitor de SRD (laboratório): leitura demorada', () => {
 
 describe('Leitor de SRD (laboratório): falhas', () => {
   it('erro de parsing: posição e mensagem, sem visualização parcial', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await openFile(srdFile(utf8(INVALID_SRD)))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Erro de parsing')
@@ -195,7 +197,7 @@ describe('Leitor de SRD (laboratório): falhas', () => {
   })
 
   it('erro de codificação', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await openFile(srdFile(Uint8Array.from([0x61, 0xe9, 0x28])))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Erro de codificação')
@@ -203,13 +205,13 @@ describe('Leitor de SRD (laboratório): falhas', () => {
   })
 
   it('arquivo vazio', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     await openFile(srdFile(new Uint8Array()))
     expect(await screen.findByRole('alert')).toHaveTextContent('Arquivo vazio')
   })
 
   it('extensão diferente é recusada antes da leitura', async () => {
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = userEvent.setup({ applyAccept: false })
     const file = srdFile(utf8(LAB_SRD), 'notas.txt')
     const read = vi.spyOn(file, 'arrayBuffer')
@@ -240,7 +242,7 @@ describe('Leitor de SRD (laboratório): o conteúdo não sai da tela', () => {
 
   it('abrir, navegar e fechar não usa rede, armazenamento, console nem URL', async () => {
     const hashBefore = window.location.href
-    render(<SrdReaderLabPage initialMode="edit" />)
+    render(<SrdReaderLabPage initialMode="edit" initialDetail="advanced" />)
     const user = await openFile(srdFile(utf8(LAB_SRD)))
     await user.click(await canvas().findByRole('button', { name: 'Texto t_nome' }))
     await user.click(details().getByRole('tab', { name: 'Origem no SRD' }))
