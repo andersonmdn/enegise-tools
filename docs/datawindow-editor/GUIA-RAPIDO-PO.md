@@ -94,12 +94,22 @@ Ações indisponíveis aparecem desabilitadas, com o motivo.
 
 Ajudam a deixar as Columns no padrão da equipe, sem precisar conhecer todos os detalhes técnicos.
 
-1. No modo Editar, abra a aba **Padrões**.
-2. Carregue o **perfil da equipe** (arquivo JSON). Ele é lido só no navegador. Sem perfil, há uma demonstração fictícia.
-3. Leia o **resumo**: quantas Columns estão conforme e quantas divergem.
+1. No modo Editar, clique em **Padrões**, no topo da lateral de detalhes. Abre uma janela ampla.
+2. Carregue o **perfil da equipe** (arquivo JSON) pelo menu **Perfil**. Ele é lido só no navegador. Sem perfil, há uma demonstração fictícia.
+3. Leia o **resumo**: quantas Columns estão conforme e quantas divergem. Clicar num estado do resumo filtra a lista, e há uma busca para achar a Column. A lista fica ao lado dos detalhes da Column escolhida.
 4. Onde faltar informação (por exemplo, se o campo aceita nulo, o formato ou a mensagem), o editor pergunta. Ele não inventa valores.
-5. **Revise a prévia** e aplique em uma Column ou em lote. O lote é uma só alteração: **Ctrl+Z** desfaz tudo.
+5. **Revise a prévia** e aplique em uma Column ou em lote. O lote é uma só alteração. No rodapé da janela, use **Desfazer** e **Refazer** (o Ctrl+Z não age dentro da janela).
 6. Com o **botão direito** numa Column, use **Aplicar padrão à Column**.
 7. Ao inserir uma Column, use **Nova Column com padrão** para já criá-la configurada.
+
+Se fechar e reabrir a janela, a análise, as marcações, a busca, os filtros e a Column em detalhe continuam como estavam.
+
+### Ajustar a largura das laterais
+
+Arraste as divisórias entre a estrutura, o desenho e as propriedades para dar mais espaço a cada parte. Com o foco numa divisória, use as setas; **Shift** acelera, e **Home**/**End** vão ao mínimo e ao máximo. As larguras valem enquanto a página estiver aberta e não são guardadas ao recarregar.
+
+### Abas da lateral de detalhes
+
+No modo **Simples**, a lateral mostra só **Propriedades**. **Alterações**, **Origem no SRD**, **Diagnósticos** e **Arquivo** ficam no menu **Mais** (com os contadores). No **Avançado**, todas aparecem direto.
 
 Lembre-se de que o arquivo exportado ainda não foi validado no PowerBuilder. Veja as limitações em `LIMITACOES-CONHECIDAS.md`.

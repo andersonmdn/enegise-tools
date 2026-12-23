@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { CheckCheck, Download, FileUp, ListChecks, MousePointerClick, Undo2 } from 'lucide-react'
+import { useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { CheckCheck, Download, FileUp, ListChecks, LocateFixed, MousePointerClick, Plus, Redo2, Search, Settings2, SlidersHorizontal, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuNote, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { FAMILY_LABELS, type EditFamily } from '../edit/column-spec'
 import { downloadBlob } from '../edit/download'
@@ -36,32 +37,44 @@ import {
 import type { StandardsState } from '../standards/session'
 import { templatesFor } from '../standards/validation'
 import type { CommitResult, Editor } from '../use-editor'
+import { DetailToggle, type DetailLevel } from './DetailToggle'
+import type { StandardsView, UndoRedo } from './standards-view'
 
 type SrdTree = Editor['tree']
 
 /**
- * Aba "Padrões": analisa o documento de trabalho com o perfil carregado, mostra o resumo, a
- * classificação de cada Column e as recomendações, e aplica só o que o usuário escolher, numa
- * única operação do histórico. Nenhuma regra mora aqui: tudo vem de `standards/`.
+ * Janela "Padrões de DataWindow": área de trabalho ampla para analisar o documento de trabalho com
+ * o perfil carregado e aplicar só o que o usuário escolher, numa única operação do histórico.
+ * Nenhuma regra mora aqui: análise, classificação, conferência e aplicação vêm de `standards/`.
  *
- * O perfil e as informações informadas ficam só na memória da aba; fechar o arquivo os descarta.
+ * Dois níveis: a lista compacta de Columns (com busca e filtros) e, ao lado, os detalhes da Column
+ * escolhida (informações do campo e regras). Perfil e informações ficam só na memória da aba; o
+ * estado da janela (`StandardsView`) mora no editor, para fechar e reabrir sem perder nada.
  */
 
-interface StandardsPanelProps {
+interface StandardsDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  fileName: string
   document: LabDocument
   tree: SrdTree
   original: SrdTree
-  detail: 'simple' | 'advanced'
+  detail: DetailLevel
+  onDetailChange: (next: DetailLevel) => void
   state: StandardsState
   onStateChange: (next: StandardsState) => void
+  view: StandardsView
+  onViewChange: Dispatch<SetStateAction<StandardsView>>
   /** Só esta Column (nome), aberta por "Aplicar padrão à Column". */
   onlyColumn: string | null
   onShowAll: () => void
   onApply: (changes: readonly PlannedChange[], label: string) => CommitResult
+  /** Seleciona o elemento no desenho (a janela fecha). */
   onSelect: (id: string) => void
   /** Arma a inserção de Column com padrão para o campo; a posição é escolhida no desenho. */
   onInsertColumn: (fieldIndex: number) => void
   insertArmed: number | null
+  undoRedo: UndoRedo
 }
 
 const STATUS_STYLE: Record<FindingStatus, string> = {
@@ -72,38 +85,86 @@ const STATUS_STYLE: Record<FindingStatus, string> = {
   'nao-aplicavel': 'border-line text-ink-faint',
 }
 
+const STATUS_DOT: Record<FindingStatus, string> = {
+  conforme: 'bg-success',
+  divergente: 'bg-warning',
+  'requer-informacao': 'bg-accent',
+  'nao-verificavel': 'bg-ink-muted',
+  'nao-aplicavel': 'bg-line-strong',
+}
+
+const STATUS_ORDER: readonly FindingStatus[] = ['conforme', 'divergente', 'requer-informacao', 'nao-verificavel', 'nao-aplicavel']
+
 const EMPTY: ReadonlySet<string> = new Set()
 
 const ACTIONABLE: ReadonlySet<FindingStatus> = new Set(['divergente', 'requer-informacao', 'nao-verificavel'])
 
 const INPUT = 'focus-ring h-7 w-full min-w-0 rounded border border-line bg-surface px-2 text-xs text-ink coarse:h-10'
 const LABEL = 'block text-[11px] text-ink-faint'
+const NO_CATEGORY = '__none'
 
 function Badge({ status }: { status: FindingStatus }) {
-  return <span className={cn('inline-flex shrink-0 rounded border px-1.5 text-[11px] font-medium', STATUS_STYLE[status])}>{STATUS_LABELS[status]}</span>
+  return <span className={cn('inline-flex shrink-0 whitespace-nowrap rounded border px-1.5 text-[11px] font-medium', STATUS_STYLE[status])}>{STATUS_LABELS[status]}</span>
 }
 
 function clean(decision: FieldDecision): FieldDecision {
   return Object.fromEntries(Object.entries(decision).filter(([, value]) => value !== undefined && value !== '')) as FieldDecision
 }
 
-export function StandardsPanel(props: StandardsPanelProps) {
-  const { document, tree, original, detail, state, onStateChange, onlyColumn } = props
+/** Situação de um conjunto de constatações, na ordem de gravidade da análise. */
+function worstOf(findings: readonly Finding[]): FindingStatus {
+  for (const status of ['divergente', 'requer-informacao', 'nao-verificavel'] as const) if (findings.some((item) => item.status === status)) return status
+  return 'conforme'
+}
+
+const columnTitle = (column: ColumnReport) => column.element.name ?? column.facts.fieldName ?? column.element.id
+const columnKey = (column: ColumnReport) => `column:${columnTitle(column).toLowerCase()}`
+function uniqueKey(key: string, id: string, seen: Set<string>): string {
+  const unique = seen.has(key) ? `${key}#${id}` : key
+  seen.add(unique)
+  return unique
+}
+
+/** Principal pendência da Column, numa linha: a primeira divergência, ou o que falta. */
+function summaryOf(findings: readonly Finding[], ignored: ReadonlySet<string>, advanced: boolean): string {
+  const open = findings.filter((item) => ACTIONABLE.has(item.status) && !ignored.has(item.id))
+  if (open.length === 0) return findings.some((item) => ACTIONABLE.has(item.status)) ? 'Pendências ignoradas' : 'Sem pendências'
+  const first = open.find((item) => item.status === 'divergente') ?? open.find((item) => item.status === 'requer-informacao') ?? open[0]
+  const label = advanced ? first.property : first.propertyLabel
+  const text =
+    first.status === 'divergente' && first.recommended !== null
+      ? `${label}: ${first.current ?? 'ausente'} → ${first.recommended}`
+      : first.status === 'requer-informacao'
+        ? `${label}: falta informação`
+        : `${label}: ${first.reason}`
+  return open.length > 1 ? `${text} (+${open.length - 1})` : text
+}
+
+export function StandardsDialog(props: StandardsDialogProps) {
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      {props.open && (
+        <DialogContent title="Padrões de DataWindow" placement="wide">
+          <Workbench {...props} />
+        </DialogContent>
+      )}
+    </Dialog>
+  )
+}
+
+function Workbench(props: StandardsDialogProps) {
+  const { document, tree, original, detail, state, onStateChange, onlyColumn, view, onViewChange: setView } = props
   const { profile, decisions, ignored } = state
   const advanced = detail === 'advanced'
-  // A seleção vale para a árvore em que foi feita: aplicar, desfazer ou outra edição a descarta.
-  const [picked, setPicked] = useState<{ readonly tree: SrdTree; readonly ids: ReadonlySet<string> }>({ tree, ids: new Set() })
-  const selected: ReadonlySet<string> = picked.tree === tree ? picked.ids : EMPTY
+  const selected: ReadonlySet<string> = view.picked.tree === tree ? view.picked.ids : EMPTY
+  const patch = (next: Partial<StandardsView>) => setView((current) => ({ ...current, ...next }))
   const setSelected = (change: ReadonlySet<string> | ((current: ReadonlySet<string>) => ReadonlySet<string>)) =>
-    setPicked((current) => {
-      const base = current.tree === tree ? current.ids : EMPTY
-      return { tree, ids: typeof change === 'function' ? change(base) : change }
+    setView((current) => {
+      const base = current.picked.tree === tree ? current.picked.ids : EMPTY
+      return { ...current, picked: { tree, ids: typeof change === 'function' ? change(base) : change } }
     })
   const [preview, setPreview] = useState<readonly Finding[] | null>(null)
-  const [showAll, setShowAll] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
-  const [outcome, setOutcome] = useState<string | null>(null)
-  const [newField, setNewField] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const fields = useMemo(() => dataFields(document), [document])
@@ -119,17 +180,27 @@ export function StandardsPanel(props: StandardsPanelProps) {
   const safe = useMemo(() => all.filter((item) => isSafe(item) && !ignored.has(item.id)), [all, ignored])
 
   const update = (next: Partial<StandardsState>) => onStateChange({ ...state, ...next })
-  const setDecision = (fieldName: string, patch: Partial<FieldDecision>) => {
+  const setDecision = (fieldName: string, change: Partial<FieldDecision>) => {
     const key = fieldName.toLowerCase()
     const current = own(decisions.fields, key) ?? {}
-    update({ decisions: { ...decisions, fields: { ...decisions.fields, [key]: clean({ ...current, ...patch }) } } })
+    update({ decisions: { ...decisions, fields: { ...decisions.fields, [key]: clean({ ...current, ...change }) } } })
   }
-  const toggle = (id: string) => setSelected((current) => {
-    const next = new Set(current)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    return next
-  })
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const toggleMany = (ids: readonly string[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
   const ignore = (id: string, value: boolean) => {
     const next = new Set(ignored)
     if (value) next.add(id)
@@ -145,7 +216,13 @@ export function StandardsPanel(props: StandardsPanelProps) {
     const subject = onlyColumn ?? (single ? findings[0].subjectLabel : null)
     const result = props.onApply(changes, batchLabel(changes.length, subject))
     setPreview(null)
-    setOutcome(result.ok ? `${changes.length} ${changes.length === 1 ? 'alteração aplicada' : 'alterações aplicadas'} numa única operação (Ctrl+Z desfaz tudo)` : `Nada foi aplicado: ${result.error}`)
+    patch({
+      // Desfazer pode devolver a mesma árvore: as marcações já usadas não voltam sozinhas.
+      picked: result.ok ? { tree: null, ids: EMPTY } : view.picked,
+      outcome: result.ok
+        ? `${changes.length} ${changes.length === 1 ? 'alteração aplicada' : 'alterações aplicadas'} numa única operação (Ctrl+Z desfaz tudo)`
+        : `Nada foi aplicado: ${result.error}`,
+    })
   }
 
   async function loadProfile(file: File) {
@@ -168,32 +245,119 @@ export function StandardsPanel(props: StandardsPanelProps) {
 
   const s = report.summary
   // Percentual só quando tudo foi verificado: Columns e regras do DataWindow e dos Texts.
-  const generalPending = general.some((item) => item.status === 'divergente' || item.status === 'requer-informacao' || item.status === 'nao-verificavel')
+  const generalPending = general.some((item) => ACTIONABLE.has(item.status))
   const percentage = s.columns > 0 && s.naoVerificaveis === 0 && s.requerInformacao === 0 && !generalPending ? Math.round((s.conformes / s.columns) * 100) : null
   const chosen = all.filter((item) => selected.has(item.id) && isSafe(item))
 
+  // ── Lista ──────────────────────────────────────────────────────────────────
+  // Chave pelo nome (sobrevive à troca de estilo, que recria a Column com outra identidade); nomes
+  // repetidos ganham a identidade para não confundir linhas.
+  const seen = new Set<string>()
+  const rows = columns.map((column) => ({
+    key: uniqueKey(columnKey(column), column.element.id, seen),
+    title: columnTitle(column),
+    column,
+    safe: column.findings.filter((item) => isSafe(item) && !ignored.has(item.id)),
+  }))
+  const query = view.query.trim().toLowerCase()
+  const matchesStatus = (findings: readonly Finding[], status: FindingStatus) =>
+    status === 'nao-aplicavel' ? findings.some((item) => item.status === status) : worstOf(findings) === status
+  const visibleRows = rows.filter(
+    (row) =>
+      (!query || row.title.toLowerCase().includes(query) || (row.column.facts.fieldName ?? '').toLowerCase().includes(query)) &&
+      (!view.status || matchesStatus(row.column.findings, view.status)) &&
+      (!view.category || (row.column.classification.category ?? NO_CATEGORY) === view.category) &&
+      (!view.safeOnly || row.safe.length > 0),
+  )
+  const generalSafe = general.filter((item) => isSafe(item) && !ignored.has(item.id))
+  const showGeneral =
+    !onlyColumn &&
+    general.length > 0 &&
+    !query &&
+    !view.category &&
+    (!view.status || matchesStatus(general, view.status)) &&
+    (!view.safeOnly || generalSafe.length > 0)
+  const categories = [...new Set(rows.map((row) => row.column.classification.category ?? NO_CATEGORY))]
+  const extraFilters = (view.category ? 1 : 0) + (view.safeOnly ? 1 : 0) + (view.showAll ? 1 : 0)
+  const filtered = !!query || !!view.status || !!view.category || view.safeOnly
+
+  // Item em detalhe: o escolhido, enquanto existir (mesmo fora do filtro, para não sumir ao informar
+  // um campo); senão o primeiro da lista.
+  const exists = (key: string | null) =>
+    key !== null && (key === 'general' ? !onlyColumn && general.length > 0 : key === 'new' ? !onlyColumn : rows.some((row) => row.key === key))
+  const active = onlyColumn
+    ? (rows[0]?.key ?? null)
+    : exists(view.active)
+      ? view.active
+      : showGeneral
+        ? 'general'
+        : (visibleRows[0]?.key ?? null)
+  const activeRow = rows.find((row) => row.key === active) ?? null
+  const showAllRules = view.showAll || view.status === 'conforme' || view.status === 'nao-aplicavel'
+  const listProps = { showAll: showAllRules, advanced, selected, ignored, toggle, ignore, onApplyOne: (item: Finding) => setPreview([item]) }
+
+  const counts: Record<FindingStatus, number> = {
+    conforme: s.conformes,
+    divergente: s.divergentes,
+    'requer-informacao': s.requerInformacao,
+    'nao-verificavel': s.naoVerificaveis,
+    'nao-aplicavel': s.regrasNaoAplicaveis,
+  }
+  const { undoRedo } = props
+
   return (
-    <div className="space-y-3 p-3 text-xs" data-standards-panel>
-      <section aria-label="Perfil de padrões" className="space-y-1.5 rounded border border-line p-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-ink-faint">Perfil</span>
-          <span className="font-medium text-ink">{profile.name}</span>
+    <div className="flex min-h-0 flex-1 flex-col text-xs" data-standards-dialog>
+      {/* ── Cabeçalho ── */}
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <ListChecks aria-hidden className="size-5 shrink-0 text-accent-ink" />
+          <div className="min-w-0">
+            {/* O título acessível do diálogo já é este texto (DialogContent): aqui só o visual. */}
+            <h2 aria-hidden className="text-base font-semibold leading-tight text-ink">
+              Padrões de DataWindow
+            </h2>
+            <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-ink-muted">
+              <span className="min-w-0 max-w-[40ch] truncate font-mono" title={props.fileName}>
+                <span className="sr-only">DataWindow analisado: </span>
+                {props.fileName}
+              </span>
+              <span aria-hidden className="text-ink-faint">·</span>
+              <span className="min-w-0 truncate" title={profile.description || undefined}>
+                <span className="text-ink-faint">Perfil </span>
+                <span className="font-medium text-ink">{profile.name}</span>
+              </span>
+              <span aria-hidden className="text-ink-faint">·</span>
+              <span data-testid="standards-analysis-state">
+                {onlyColumn ? `Análise só da Column ${onlyColumn}` : `Análise atualizada: ${s.columns} ${s.columns === 1 ? 'Column' : 'Columns'}`}
+              </span>
+            </p>
+          </div>
         </div>
-        {profile.description && <p className="text-ink-muted">{profile.description}</p>}
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
-            <FileUp aria-hidden />
-            Carregar perfil (JSON)
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => downloadBlob(new Blob([profileToJson(profile)], { type: 'application/json' }), `${profile.id}.json`)}>
-            <Download aria-hidden />
-            Exportar perfil
-          </Button>
-          {profile !== DEMO_PROFILE && (
-            <Button size="sm" variant="ghost" onClick={() => update({ profile: DEMO_PROFILE, ignored: new Set() })}>
-              Usar demonstração
-            </Button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <DetailToggle value={detail} onChange={props.onDetailChange} label="Nível de detalhe dos padrões" />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="secondary">
+                <Settings2 aria-hidden />
+                Perfil
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem icon={FileUp} onSelect={() => fileRef.current?.click()}>
+                Carregar perfil (JSON)
+              </DropdownMenuItem>
+              <DropdownMenuItem icon={Download} onSelect={() => downloadBlob(new Blob([profileToJson(profile)], { type: 'application/json' }), `${profile.id}.json`)}>
+                Exportar perfil
+              </DropdownMenuItem>
+              {profile !== DEMO_PROFILE && (
+                <DropdownMenuItem icon={Undo2} onSelect={() => update({ profile: DEMO_PROFILE, ignored: new Set() })}>
+                  Usar demonstração
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuNote>O perfil é lido só nesta aba: nada é enviado nem guardado no navegador.</DropdownMenuNote>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <input
             ref={fileRef}
             type="file"
@@ -206,57 +370,266 @@ export function StandardsPanel(props: StandardsPanelProps) {
               if (file) void loadProfile(file)
             }}
           />
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon" aria-label="Fechar Padrões" className="size-8 coarse:size-11">
+              <X aria-hidden />
+            </Button>
+          </DialogClose>
         </div>
-        {profileError && (
-          <p role="alert" className="text-danger">
-            Perfil recusado: {profileError}
-          </p>
-        )}
-        <p className="text-[11px] text-ink-faint">O perfil é lido só nesta aba: nada é enviado nem guardado no navegador.</p>
-      </section>
-
-      {onlyColumn && (
-        <div className="flex items-center justify-between gap-2 rounded border border-accent/40 bg-accent/5 px-2 py-1.5">
-          <span>
-            Somente a Column <code className="code-text">{onlyColumn}</code>
-          </span>
-          <Button size="sm" variant="ghost" onClick={props.onShowAll}>
-            Ver todas
-          </Button>
-        </div>
+      </header>
+      {profileError && (
+        <p role="alert" className="shrink-0 border-b bg-danger/10 px-4 py-1.5 text-danger">
+          Perfil recusado: {profileError}
+        </p>
       )}
 
-      <section aria-label="Resumo da conformidade" className="space-y-1">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">Resumo</h3>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-          {(
-            [
-              ['Columns analisadas', s.columns],
-              ['Conformes', s.conformes],
-              ['Com divergências', s.divergentes],
-              ['Requerem informação', s.requerInformacao],
-              ['Não verificáveis', s.naoVerificaveis],
-              ['Regras não aplicáveis', s.regrasNaoAplicaveis],
-            ] as const
-          ).map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-2">
-              <dt className="text-ink-muted">{label}</dt>
-              <dd className="font-medium tabular-nums text-ink">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-[11px] text-ink-faint">
-          {percentage !== null
-            ? `${percentage}% das Columns conformes.`
-            : 'Percentual não calculado: há regras que não puderam ser verificadas ou que dependem de informação.'}
+      {/* ── Resumo: também filtra a lista pela situação ── */}
+      <section aria-label="Resumo da conformidade" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b bg-frame/60 px-4 py-2">
+        <p className="mr-2 text-ink-muted">
+          <span data-testid="standards-columns" className="text-sm font-semibold tabular-nums text-ink">
+            {s.columns}
+          </span>{' '}
+          Columns analisadas
+        </p>
+        {STATUS_ORDER.map((status) => (
+          <button
+            key={status}
+            type="button"
+            aria-pressed={view.status === status}
+            title={status === 'nao-aplicavel' ? 'Regras que não se aplicam (contagem de regras); filtra as Columns que as têm' : `Filtrar as Columns: ${STATUS_LABELS[status]}`}
+            onClick={() => patch({ status: view.status === status ? null : status })}
+            className={cn(
+              'focus-ring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors coarse:py-2',
+              view.status === status ? 'border-accent-ink bg-accent/15 text-ink' : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink',
+            )}
+          >
+            <span aria-hidden className={cn('size-1.5 rounded-full', STATUS_DOT[status])} />
+            {STATUS_LABELS[status]}{' '}
+            <span className="font-semibold tabular-nums text-ink">{counts[status]}</span>
+          </button>
+        ))}
+        <p className="ml-auto text-[11px] text-ink-faint">
+          {percentage !== null ? `${percentage}% das Columns conformes.` : 'Percentual não calculado: há regras que não puderam ser verificadas ou que dependem de informação.'}
         </p>
       </section>
 
-      <p role="status" className={cn('rounded border border-line bg-raised px-2 py-1.5 text-ink', !outcome && 'sr-only')}>
-        {outcome}
-      </p>
+      {/* ── Busca e filtros ── */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+        <label className="relative flex min-w-48 max-w-72 flex-1 items-center">
+          <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-ink-faint" />
+          <input
+            type="search"
+            aria-label="Buscar Column"
+            placeholder="Buscar Column ou campo"
+            value={view.query}
+            onChange={(event) => patch({ query: event.target.value })}
+            className={cn(INPUT, 'pl-7')}
+          />
+        </label>
+        <Button
+          size="sm"
+          variant={view.filtersOpen ? 'secondary' : 'ghost'}
+          aria-expanded={view.filtersOpen}
+          aria-controls="standards-filters"
+          onClick={() => patch({ filtersOpen: !view.filtersOpen })}
+        >
+          <SlidersHorizontal aria-hidden />
+          Filtros{extraFilters > 0 ? ` (${extraFilters})` : ''}
+        </Button>
+        {onlyColumn && (
+          <span className="flex items-center gap-1.5 rounded border border-accent/40 bg-accent/5 py-0.5 pl-2 pr-0.5">
+            Somente a Column <code className="code-text">{onlyColumn}</code>
+            <Button size="sm" variant="ghost" onClick={props.onShowAll}>
+              Ver todas
+            </Button>
+          </span>
+        )}
+        {filtered && (
+          <Button size="sm" variant="ghost" onClick={() => patch({ query: '', status: null, category: '', safeOnly: false })}>
+            Limpar filtros
+          </Button>
+        )}
+        <span className="ml-auto tabular-nums text-ink-faint" aria-live="polite">
+          {visibleRows.length} de {rows.length} {rows.length === 1 ? 'Column' : 'Columns'}
+        </span>
+      </div>
+      {view.filtersOpen && (
+        <div id="standards-filters" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b bg-frame/60 px-4 py-2">
+          <label className="flex items-center gap-1.5 text-ink-muted">
+            Tipo de campo
+            <select className={cn(INPUT, 'w-auto')} value={view.category} onChange={(event) => patch({ category: event.target.value })}>
+              <option value="">Todos</option>
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category === NO_CATEGORY ? 'Sem classificação' : CATEGORY_LABELS[category as FieldCategory]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-ink-muted">
+            <input type="checkbox" checked={view.safeOnly} onChange={(event) => patch({ safeOnly: event.target.checked })} />
+            Só com aplicação automática segura
+          </label>
+          <label className="flex items-center gap-1.5 text-ink-muted">
+            <input type="checkbox" checked={view.showAll} onChange={(event) => patch({ showAll: event.target.checked })} />
+            Mostrar regras conformes nos detalhes
+          </label>
+        </div>
+      )}
 
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-y bg-surface py-1.5">
+      {/* ── Lista e detalhes ── */}
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-1">
+        <div className="min-h-0 overflow-auto border-b lg:border-b-0 lg:border-r" data-testid="standards-list">
+          <table className="w-full table-fixed border-collapse" aria-label="Columns analisadas">
+            {/* Larguras fixas: o Resumo fica com o espaço que sobra, sem empurrar as outras colunas. */}
+            <colgroup>
+              <col className="w-10" />
+              <col className="w-[24%]" />
+              <col className="hidden w-[15%] sm:table-column" />
+              <col className="w-[8rem]" />
+              <col className="hidden md:table-column" />
+              <col className="w-[5.5rem]" />
+            </colgroup>
+            <thead className="sticky top-0 z-10 bg-surface text-left text-[11px] text-ink-faint shadow-[inset_0_-1px_0_theme(colors.line.DEFAULT)]">
+              <tr>
+                <th className="w-8 py-1.5 pl-4 font-normal">
+                  <span className="sr-only">Marcar alterações seguras</span>
+                </th>
+                <th className="py-1.5 pr-2 font-normal">Campo</th>
+                <th className="hidden py-1.5 pr-2 font-normal sm:table-cell">Categoria</th>
+                <th className="py-1.5 pr-2 font-normal">Situação</th>
+                <th className="hidden py-1.5 pr-2 font-normal md:table-cell">Resumo</th>
+                <th className="py-1.5 pr-4 text-right font-normal">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {showGeneral && (
+                <ListRow
+                  rowKey="general"
+                  active={active === 'general'}
+                  title="DataWindow e Texts"
+                  category="Regras gerais"
+                  status={worstOf(general)}
+                  summary={summaryOf(general, ignored, advanced)}
+                  safe={generalSafe}
+                  selected={selected}
+                  onToggleMany={toggleMany}
+                  onOpen={() => patch({ active: 'general' })}
+                  onApply={() => setPreview(generalSafe)}
+                />
+              )}
+              {visibleRows.map((row) => (
+                <ListRow
+                  key={row.key}
+                  rowKey={row.key}
+                  active={active === row.key}
+                  title={row.title}
+                  category={
+                    (row.column.classification.category ? CATEGORY_LABELS[row.column.classification.category] : 'Sem classificação') +
+                    (advanced && row.column.facts.field?.type ? ` · ${row.column.facts.field.type}` : '')
+                  }
+                  status={row.column.status}
+                  summary={summaryOf(row.column.findings, ignored, advanced)}
+                  safe={row.safe}
+                  selected={selected}
+                  onToggleMany={toggleMany}
+                  onOpen={() => patch({ active: row.key })}
+                  onApply={() => setPreview(row.safe)}
+                />
+              ))}
+            </tbody>
+          </table>
+          {visibleRows.length === 0 && !showGeneral && (
+            <p className="px-4 py-6 text-center text-ink-muted">
+              {rows.length === 0 ? (onlyColumn ? 'A Column não foi encontrada no documento.' : 'O documento não tem Columns.') : 'Nenhuma Column corresponde à busca e aos filtros.'}
+            </p>
+          )}
+          {!onlyColumn && (
+            <div className="border-t px-4 py-2">
+              <Button size="sm" variant={active === 'new' ? 'secondary' : 'ghost'} aria-pressed={active === 'new'} onClick={() => patch({ active: 'new' })}>
+                <Plus aria-hidden />
+                Nova Column com padrão
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="min-h-0 overflow-auto" data-testid="standards-details">
+          {active === 'general' && (
+            <section aria-label="DataWindow e Texts" className="space-y-3 p-4">
+              <DetailHeader title="DataWindow e Texts" status={worstOf(general)} subtitle="Regras do DataWindow e dos rótulos (Texts)" />
+              {report.presentation !== 'grid' && (
+                <label className="block max-w-sm">
+                  <span className={LABEL}>Estilo do DataWindow (o SRD não distingue FreeForm de Tabular)</span>
+                  <select
+                    className={INPUT}
+                    value={decisions.presentation ?? ''}
+                    onChange={(event) => update({ decisions: { ...decisions, presentation: (event.target.value || undefined) as Decisions['presentation'] } })}
+                  >
+                    <option value="">— informe —</option>
+                    <option value="freeform">FreeForm</option>
+                    <option value="tabular">Tabular</option>
+                  </select>
+                </label>
+              )}
+              <FindingList findings={general} {...listProps} />
+            </section>
+          )}
+          {activeRow && (
+            <ColumnDetail
+              column={activeRow.column}
+              profile={profile}
+              fieldNames={fieldNames}
+              advanced={advanced}
+              onDecision={(change) => {
+                const key = decisionKey(activeRow.column.facts.fieldName, activeRow.column.element.name)
+                if (key) setDecision(key, change)
+              }}
+              onLocate={activeRow.column.element.geometry ? () => props.onSelect(activeRow.column.element.id) : null}
+              list={<FindingList findings={activeRow.column.findings} {...listProps} />}
+            />
+          )}
+          {active === 'new' && (
+            <div className="p-4">
+              <NewColumnSection
+                fields={fields}
+                profile={profile}
+                decisions={decisions}
+                fieldNames={fieldNames}
+                advanced={advanced}
+                value={view.newField}
+                onChange={(newField) => patch({ newField })}
+                onDecision={setDecision}
+                onInsert={props.onInsertColumn}
+                armed={props.insertArmed}
+              />
+            </div>
+          )}
+          {active === null && <p className="p-4 text-ink-muted">Escolha uma Column na lista para ver as regras e informar o que faltar.</p>}
+        </div>
+      </div>
+
+      {/* ── Ações ── */}
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-frame/60 px-4 py-2.5">
+        <p role="status" className={cn('min-w-0 flex-1 text-ink', !view.outcome && 'sr-only')}>
+          {view.outcome}
+        </p>
+        {!view.outcome && <p className="hidden min-w-0 flex-1 text-ink-faint md:block">Nada é aplicado sem revisão: marque as alterações seguras e revise antes de aplicar.</p>}
+        {!view.outcome && <span aria-hidden className="flex-1 md:hidden" />}
+        <Button size="sm" variant="ghost" disabled={!undoRedo.canUndo} onClick={undoRedo.onUndo} title={undoRedo.undoLabel ? `Desfazer: ${undoRedo.undoLabel}` : undefined}>
+          <Undo2 aria-hidden />
+          Desfazer
+        </Button>
+        <Button size="sm" variant="ghost" disabled={!undoRedo.canRedo} onClick={undoRedo.onRedo} title={undoRedo.redoLabel ? `Refazer: ${undoRedo.redoLabel}` : undefined}>
+          <Redo2 aria-hidden />
+          Refazer
+        </Button>
+        <span aria-hidden className="mx-1 h-5 w-px bg-line" />
+        {chosen.length > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+            Limpar marcação
+          </Button>
+        )}
         <Button size="sm" variant="secondary" disabled={safe.length === 0} onClick={() => setSelected(new Set(safe.map((item) => item.id)))}>
           <CheckCheck aria-hidden />
           Selecionar seguras ({safe.length})
@@ -265,66 +638,96 @@ export function StandardsPanel(props: StandardsPanelProps) {
           <ListChecks aria-hidden />
           Revisar e aplicar ({chosen.length})
         </Button>
-        <label className="ml-auto flex items-center gap-1 text-ink-muted">
-          <input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} />
-          Mostrar conformes
-        </label>
-      </div>
-
-      {!onlyColumn && general.length > 0 && (
-        <section aria-label="DataWindow e Texts" className="space-y-1.5 rounded border border-line p-2">
-          <h3 className="font-medium text-ink">DataWindow e Texts</h3>
-          {report.presentation !== 'grid' && (
-            <label className="block">
-              <span className={LABEL}>Estilo do DataWindow (o SRD não distingue FreeForm de Tabular)</span>
-              <select
-                className={INPUT}
-                value={decisions.presentation ?? ''}
-                onChange={(event) => update({ decisions: { ...decisions, presentation: (event.target.value || undefined) as Decisions['presentation'] } })}
-              >
-                <option value="">— informe —</option>
-                <option value="freeform">FreeForm</option>
-                <option value="tabular">Tabular</option>
-              </select>
-            </label>
-          )}
-          <FindingList findings={general} {...{ showAll, advanced, selected, ignored, toggle, ignore }} onApplyOne={(item) => setPreview([item])} onSelect={props.onSelect} />
-        </section>
-      )}
-
-      {columns.length === 0 && <p className="text-ink-muted">{onlyColumn ? 'A Column não foi encontrada no documento.' : 'O documento não tem Columns.'}</p>}
-      {columns.map((column) => (
-        <ColumnCard
-          key={column.element.id}
-          column={column}
-          open={!!onlyColumn || column.status === 'divergente' || column.status === 'requer-informacao'}
-          profile={profile}
-          fieldNames={fieldNames}
-          onDecision={(patch) => {
-            const key = decisionKey(column.facts.fieldName, column.element.name)
-            if (key) setDecision(key, patch)
-          }}
-          list={<FindingList findings={column.findings} {...{ showAll, advanced, selected, ignored, toggle, ignore }} onApplyOne={(item) => setPreview([item])} onSelect={props.onSelect} />}
-          advanced={advanced}
-        />
-      ))}
-
-      {!onlyColumn && (
-        <NewColumnSection
-          fields={fields}
-          profile={profile}
-          decisions={decisions}
-          fieldNames={fieldNames}
-          advanced={advanced}
-          value={newField}
-          onChange={setNewField}
-          onDecision={setDecision}
-          onInsert={props.onInsertColumn}
-          armed={props.insertArmed}
-        />
-      )}
+      </footer>
 
       <PreviewDialog findings={preview} advanced={advanced} onCancel={() => setPreview(null)} onConfirm={() => preview && apply(preview)} />
+    </div>
+  )
+}
+
+// ── Linha da lista ───────────────────────────────────────────────────────────
+
+interface ListRowProps {
+  rowKey: string
+  active: boolean
+  title: string
+  category: string
+  status: FindingStatus
+  summary: string
+  safe: readonly Finding[]
+  selected: ReadonlySet<string>
+  onToggleMany: (ids: readonly string[], on: boolean) => void
+  onOpen: () => void
+  onApply: () => void
+}
+
+function ListRow({ rowKey, active, title, category, status, summary, safe, selected, onToggleMany, onOpen, onApply }: ListRowProps) {
+  const ids = safe.map((item) => item.id)
+  const marked = ids.filter((id) => selected.has(id)).length
+  return (
+    <tr
+      data-standards-row={rowKey}
+      aria-selected={active}
+      onClick={onOpen}
+      className={cn('cursor-pointer border-t border-line align-middle transition-colors', active ? 'bg-accent/10' : 'hover:bg-raised')}
+    >
+      <td className="py-1.5 pl-4" onClick={(event) => event.stopPropagation()}>
+        <input
+          type="checkbox"
+          aria-label={`Marcar as alterações seguras de ${title}`}
+          disabled={ids.length === 0}
+          checked={ids.length > 0 && marked === ids.length}
+          ref={(input) => {
+            if (input) input.indeterminate = marked > 0 && marked < ids.length
+          }}
+          onChange={(event) => onToggleMany(ids, event.target.checked)}
+        />
+      </td>
+      <td className="py-1.5 pr-2">
+        <button
+          type="button"
+          aria-current={active || undefined}
+          aria-label={`Detalhes de ${title}`}
+          onClick={(event) => {
+            event.stopPropagation()
+            onOpen()
+          }}
+          className={cn('focus-ring block max-w-full truncate rounded text-left font-medium', active ? 'text-ink' : 'text-ink hover:underline')}
+        >
+          {title}
+        </button>
+      </td>
+      <td className="hidden truncate py-1.5 pr-2 text-ink-muted sm:table-cell" title={category}>{category}</td>
+      <td className="py-1.5 pr-2">
+        <Badge status={status} />
+      </td>
+      <td className="hidden truncate py-1.5 pr-2 text-ink-muted md:table-cell" title={summary}>
+        {summary}
+      </td>
+      <td className="whitespace-nowrap py-1.5 pr-4 text-right" onClick={(event) => event.stopPropagation()}>
+        {safe.length > 0 ? (
+          <button type="button" aria-label={`Aplicar padrão a ${title} (${safe.length})`} className="focus-ring rounded px-1 font-medium text-accent-ink underline" onClick={onApply}>
+            Aplicar ({safe.length})
+          </button>
+        ) : (
+          <span className="text-ink-faint">—</span>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+function DetailHeader({ title, status, subtitle, action }: { title: string; status: FindingStatus; subtitle: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-2.5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          <Badge status={status} />
+        </div>
+        <p className="mt-0.5 text-ink-muted">{subtitle}</p>
+      </div>
+      {action}
     </div>
   )
 }
@@ -340,7 +743,6 @@ interface FindingListProps {
   toggle: (id: string) => void
   ignore: (id: string, value: boolean) => void
   onApplyOne: (finding: Finding) => void
-  onSelect: (id: string) => void
 }
 
 function FindingList({ findings, showAll, advanced, selected, ignored, toggle, ignore, onApplyOne }: FindingListProps) {
@@ -416,34 +818,50 @@ function FindingList({ findings, showAll, advanced, selected, ignored, toggle, i
 
 // ── Column ───────────────────────────────────────────────────────────────────
 
-interface ColumnCardProps {
+interface ColumnDetailProps {
   column: ColumnReport
-  open: boolean
   profile: StandardsProfile
   fieldNames: readonly string[]
-  onDecision: (patch: Partial<FieldDecision>) => void
-  list: ReactNode
   advanced: boolean
+  onDecision: (patch: Partial<FieldDecision>) => void
+  /** Mostra a Column no desenho (fecha a janela); `null` se ela não tem posição. */
+  onLocate: (() => void) | null
+  list: ReactNode
 }
 
-function ColumnCard({ column, open, profile, fieldNames, onDecision, list, advanced }: ColumnCardProps) {
+/** Detalhes de uma Column: classificação, informações do campo e todas as regras com seus valores. */
+function ColumnDetail({ column, profile, fieldNames, advanced, onDecision, onLocate, list }: ColumnDetailProps) {
   const { facts, classification } = column
-  const title = column.element.name ?? facts.fieldName ?? column.element.id
+  const title = columnTitle(column)
   const needs = new Set(column.findings.flatMap((item) => item.needs))
   const validation = column.findings.find((item) => item.ruleId === 'column-validation')
   const message = column.findings.find((item) => item.ruleId === 'column-message')
   const templates = templatesForColumn(column, profile)
+  const subtitle = [
+    classification.category ? CATEGORY_LABELS[classification.category] : 'sem classificação',
+    advanced && classification.origin ? ORIGIN_LABELS[classification.origin] : null,
+    facts.field?.type ?? null,
+    advanced && facts.fieldName && facts.fieldName !== title ? `campo ${facts.fieldName}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
-    <details open={open} className="rounded border border-line" data-standards-column={title}>
-      <summary className="flex cursor-pointer flex-wrap items-center gap-1.5 px-2 py-1.5">
-        <span className="font-medium text-ink">{title}</span>
-        <Badge status={column.status} />
-        <span className="text-ink-faint">
-          {classification.category ? CATEGORY_LABELS[classification.category] : 'sem classificação'}
-          {facts.field?.type ? ` · ${facts.field.type}` : ''}
-        </span>
-      </summary>
-      <div className="space-y-2 border-t px-2 py-2">
+    <section aria-label={`Column ${title}`} className="space-y-3 p-4" data-standards-column={title}>
+      <DetailHeader
+        title={title}
+        status={column.status}
+        subtitle={subtitle}
+        action={
+          onLocate && (
+            <Button size="sm" variant="ghost" onClick={onLocate}>
+              <LocateFixed aria-hidden />
+              Mostrar no desenho
+            </Button>
+          )
+        }
+      />
+      <div className="space-y-1.5">
+        <h4 className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">Informações do campo</h4>
         {facts.fieldName ? (
           <FieldForm
             fieldName={facts.fieldName}
@@ -470,9 +888,12 @@ function ColumnCard({ column, open, profile, fieldNames, onDecision, list, advan
             </Field>
           </>
         )}
+      </div>
+      <div className="space-y-1.5">
+        <h4 className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">Regras</h4>
         {list}
       </div>
-    </details>
+    </section>
   )
 }
 

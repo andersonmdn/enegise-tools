@@ -56,7 +56,16 @@ A edição (modo **Editar**) é experimental. Um arquivo exportado por ela ainda
 - A lista de valores (`values`) nunca é criada.
 - Onde o PowerBuilder espera Initial, Validation e Validation Message na definição da tabela, e a forma gravada de alguns atributos, ainda **não foram confirmados** no PowerBuilder. Teste o arquivo exportado antes de usar.
 - As cores do sistema seguem o perfil de referência, ainda sem validação no PowerBuilder.
-- Aplicar um padrão altera o documento de trabalho: revise a prévia e use Ctrl+Z se não gostar do resultado.
+- Aplicar um padrão altera o documento de trabalho: revise a prévia e use Desfazer se não gostar do resultado.
+
+### Limitações da lateral, da janela de Padrões e das laterais redimensionáveis (0.1.0-beta.6)
+
+- As abas da lateral não têm navegação por setas.
+- Em telas pequenas, a lista e os detalhes da janela de Padrões empilham, e a lista fica baixa.
+- O painel flutuante (telas estreitas) ignora a largura escolhida.
+- As larguras das laterais não persistem após recarregar a página.
+- O atalho Ctrl+Z não age dentro da janela de Padrões: use os botões Desfazer e Refazer do rodapé.
+- Esc dentro da busca limpa o campo e fecha a janela.
 
 ## Privacidade
 
