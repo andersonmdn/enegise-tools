@@ -1,5 +1,25 @@
 # DataWindow Editor — changelog
 
+## 0.1.0-beta.2 — 2026-12-23
+
+Experiência mais simples para Product Owners, a partir do retorno de uma PO.
+
+### Novo
+
+- Lista **Bandas e controles** no painel Estrutura: cada banda com os elementos visuais dela. Fonte de dados, metadados e instruções sem desenho ficam em "Mostrar itens técnicos", sem sair do documento nem da exportação.
+- **Campos de dados** (modo Editar) com nome, tipo em texto e quantas vezes cada campo aparece no layout; o botão "Inserir" tem rótulo.
+- Propriedades **Simples** (padrão no modo Editar): texto, formato, fonte, tamanho em pontos, negrito, itálico, sublinhado, cores, alinhamento, borda, visibilidade e medidas, com nomes comuns. **Avançado** mantém todas as propriedades do SRD. Os dois usam o mesmo documento, o mesmo histórico e a mesma exportação.
+- Informações do campo de dados ao selecionar uma Column: nome, tipo e formato, sem alterar a fonte de dados.
+- Versão e build visíveis ao lado do nome da ferramenta, com "Sobre esta versão".
+
+### Corrigido
+
+- GroupBox não captura mais o clique dos controles dentro dele: o interior deixa selecionar, mover e criar controles; a caixa é selecionada pela borda, pelo título ou pela lista.
+
+### Mantido como experimental
+
+- Toda a edição e a exportação de `.srd` (modo **Editar**). Não há "trazer para frente" nem "enviar para trás": mudar a ordem das instruções no SRD não tem suporte comprovado.
+
 ## 0.1.0-beta.1 — 2026-12-23
 
 Primeira versão Beta, voltada à visualização por Product Owners.

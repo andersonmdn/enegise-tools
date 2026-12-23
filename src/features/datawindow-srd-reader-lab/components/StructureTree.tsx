@@ -16,6 +16,13 @@ interface StructureTreeProps {
   revealToken: number
   /** Elementos com aviso ligado a eles. */
   warned: ReadonlySet<string>
+  /**
+   * Mostra também os itens técnicos (metadados, opções do DataWindow, fonte de dados, grupos,
+   * instruções sem desenho). Desligado (padrão), a árvore mostra só bandas e controles visuais.
+   * Só muda a lista: o documento e a seleção não mudam.
+   */
+  technical?: boolean
+  onTechnicalChange?: (technical: boolean) => void
   /** Ctrl/Cmd + clique acrescenta ou retira; Shift + clique seleciona o intervalo. */
   onSelect: (id: string, mode: SelectMode) => void
 }
@@ -33,11 +40,23 @@ interface Row {
 }
 
 /** Árvore montada a partir do modelo de leitura: nada aqui vem de dados fixos. */
-export function StructureTree({ document, elementsById, selectedIds, selectedId, revealToken, warned, onSelect }: StructureTreeProps) {
+export function StructureTree({
+  document,
+  elementsById,
+  selectedIds,
+  selectedId,
+  revealToken,
+  warned,
+  technical = false,
+  onTechnicalChange,
+  onSelect,
+}: StructureTreeProps) {
   const [filter, setFilter] = useState('')
   const filterId = useId()
+  const technicalId = useId()
   const listRef = useRef<HTMLDivElement>(null)
-  const sections = buildSections(document, elementsById)
+  const sections = technical ? buildSections(document, elementsById) : buildVisualSections(document, elementsById)
+  const listedIds = new Set(sections.flatMap((section) => section.rows.flatMap((row) => [row.element.id, ...(row.children ?? []).map((child) => child.id)])))
   const term = filter.trim().toLowerCase()
   const matches = (element: LabElement) =>
     term === '' ||
@@ -47,6 +66,8 @@ export function StructureTree({ document, elementsById, selectedIds, selectedId,
 
   const selected = selectedId ? (elementsById.get(selectedId) ?? null) : null
   const hiddenByFilter = selected !== null && term !== '' && !matches(selected)
+  // Selecionado por outro caminho (diagnóstico, campo de dados) e fora da lista simples.
+  const hiddenAsTechnical = selected !== null && !technical && !listedIds.has(selected.id)
 
   useEffect(() => {
     if (!selectedId) return
@@ -69,12 +90,37 @@ export function StructureTree({ document, elementsById, selectedIds, selectedId,
           autoComplete="off"
           className="focus-ring h-8 w-full rounded-md border border-line bg-surface px-2 text-sm text-ink placeholder:text-ink-faint coarse:h-11"
         />
+        {onTechnicalChange && (
+          <label htmlFor={technicalId} className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-muted">
+            <input
+              id={technicalId}
+              type="checkbox"
+              checked={technical}
+              onChange={(event) => onTechnicalChange(event.target.checked)}
+              className="focus-ring size-3.5 accent-[rgb(var(--accent))]"
+            />
+            Mostrar itens técnicos
+          </label>
+        )}
         {hiddenByFilter && (
           <p role="note" className="mt-1 text-xs text-ink-muted">
             O elemento selecionado não aparece com este filtro.{' '}
             <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => setFilter('')}>
               Limpar filtro
             </button>
+          </p>
+        )}
+        {hiddenAsTechnical && (
+          <p role="note" className="mt-1 text-xs text-ink-muted">
+            O item selecionado é técnico e não aparece nesta lista.
+            {onTechnicalChange && (
+              <>
+                {' '}
+                <button type="button" className="focus-ring rounded text-accent-ink underline" onClick={() => onTechnicalChange(true)}>
+                  Mostrar itens técnicos
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>
@@ -169,6 +215,25 @@ function TreeButton({
       )}
     </button>
   )
+}
+
+/** O que o usuário reconhece no desenho: controles desenhados e áreas de tipos sem representação. */
+function isVisual(element: LabElement): boolean {
+  return element.geometry !== null && (element.category === 'control' || element.category === 'unrepresented')
+}
+
+/**
+ * Lista simples (modo PO): cada banda existente, na ordem do desenho, com os controles visuais
+ * dela. Itens técnicos ficam fora da lista, mas continuam no documento e na exportação.
+ */
+function buildVisualSections(document: LabDocument, elementsById: ReadonlyMap<string, LabElement>): Section[] {
+  const rows: Row[] = document.bands.flatMap((band) => {
+    const source = band.sourceId ? elementsById.get(band.sourceId) : undefined
+    if (!source) return []
+    const children = band.elementIds.map((id) => elementsById.get(id)).filter((e): e is LabElement => !!e && isVisual(e))
+    return [{ element: source, label: band.label, children }]
+  })
+  return [{ title: 'Bandas e controles', rows }]
 }
 
 function buildSections(document: LabDocument, elementsById: ReadonlyMap<string, LabElement>): Section[] {

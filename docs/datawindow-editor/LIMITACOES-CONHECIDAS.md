@@ -29,6 +29,15 @@ Linguagem simples, para quem usa a ferramenta. Detalhes técnicos: [plano do Bet
 
 A edição (modo **Editar**) é experimental. Um arquivo exportado por ela ainda não tem validação completa no PowerBuilder.
 
+### Limitações da edição na versão 0.1.0-beta.2
+
+- **Trazer para frente / enviar para trás** não existe: ainda não se sabe se a ordem das instruções no arquivo representa a ordem visual no PowerBuilder.
+- O modo **Simples** das propriedades não mostra propriedades que não existem no arquivo (use o **Avançado** para incluí-las) e não tem **Mudar de banda**.
+- **Mostrar itens técnicos** vale para a lista de bandas e controles e para a lista de campos de dados.
+- Ao escolher uma cor do sistema, ela passa a ser gravada como cor fixa (RGB).
+- Borda e alinhamento com códigos fora das listas conhecidas só podem ser vistos e alterados no modo **Avançado**.
+- O código de build exibido em "Sobre esta versão" numa versão local reflete o último commit, com aviso quando há alterações não salvas no Git.
+
 ## Privacidade
 
 O arquivo é processado só no navegador; a importação não envia o conteúdo e nada fica guardado. O aplicativo é publicado na internet, e a página não é privada. Extensões do navegador têm regras próprias. O uso com arquivos da empresa depende da política da empresa.

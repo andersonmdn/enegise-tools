@@ -37,6 +37,39 @@ export function dataFields(document: LabDocument): DataField[] {
   }))
 }
 
+/**
+ * Tipo de dado em linguagem comum, a partir do `type=` do SRD (tipos de coluna do PowerBuilder).
+ * Tipo não reconhecido volta como está; ausente, `null`. Só descreve: nada é alterado.
+ */
+export function fieldTypeLabel(type: string | null): string | null {
+  if (type === null) return null
+  const match = /^\s*([a-z]+)\s*(?:\((\d+)\))?\s*$/i.exec(type)
+  if (!match) return type
+  const [, base, size] = match
+  switch (base.toLowerCase()) {
+    case 'char':
+      return size ? `Texto (até ${size} caracteres)` : 'Texto'
+    case 'long':
+    case 'ulong':
+    case 'int':
+      return 'Número inteiro'
+    case 'decimal':
+      return size ? `Número decimal (${size} casas)` : 'Número decimal'
+    case 'number':
+    case 'real':
+      return 'Número'
+    case 'date':
+      return 'Data'
+    case 'datetime':
+    case 'timestamp':
+      return 'Data e hora'
+    case 'time':
+      return 'Hora'
+    default:
+      return type
+  }
+}
+
 /** Campo representado pela Column, quando ela aponta para um campo existente. */
 export function fieldOfColumn(fields: readonly DataField[], element: LabElement): DataField | null {
   if (element.control !== 'column' || element.tableColumnId === null) return null

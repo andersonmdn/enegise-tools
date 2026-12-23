@@ -9,7 +9,7 @@ import { cssBorderStyle, cssFill, shapeLook, svgDashArray } from '../rendering/s
 import { editStyle, type CheckBoxLook, type RadioLook } from '../rendering/edit-style'
 import { borderCss, borderKind, outsideFrame, reliefShadow, reliefUnit, staticInteger, textLook, type TextLook } from '../rendering/typography'
 import { fromDisplayX, fromDisplayY, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
-import { bandHeight, isMovable, selectModeOf, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
+import { bandHeight, isMovable, pickAt, selectModeOf, type CreateKind, type CreateShape, type HitCandidate, type SelectMode } from './canvas-model'
 import { GUTTER } from './zoom'
 
 /**
@@ -122,6 +122,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const [dropBand, setDropBand] = useState<string | null>(null)
   const gesture = useRef<Gesture | null>(null)
   const pointerHandled = useRef(false)
+  /** O último pointerdown caiu no interior vazio de um GroupBox e seguiu para o fundo. */
+  const passThrough = useRef(false)
   const heights = document.bands.map((item) => bandHeight(item, elementsById))
   const total = heights.reduce((sum, height) => sum + height, 0)
   const bandHeights = new Map(document.bands.map((item, index) => [item.id, heights[index]]))
@@ -164,8 +166,16 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const end = (event: PointerEvent) => {
       cleanup()
       const current = gesture.current
+      if (event.type === 'pointercancel') {
+        // Gesto cancelado (rolagem por toque, por exemplo): não sobra estado para o próximo clique.
+        passThrough.current = false
+        pointerHandled.current = false
+      }
       if (current && event.type !== 'pointercancel') {
         if (current.active || current.type === 'create') {
+          // O clique será engolido: nada do gesto fica pendente para o próximo clique.
+          passThrough.current = false
+          pointerHandled.current = false
           // O clique que encerra o gesto não deve chegar ao fundo do desenho e desfazer a seleção.
           const swallow = (click: MouseEvent) => click.stopPropagation()
           globalThis.addEventListener('click', swallow, { capture: true, once: true })
@@ -262,10 +272,49 @@ export function DesignCanvas(props: DesignCanvasProps) {
     )
   }
 
-  function onControlPointerDown(event: ReactPointerEvent, element: LabElement) {
+  /** Controles desenhados como candidatos ao clique, na ordem do desenho (pixels de tela na folha). */
+  function candidates(): HitCandidate[] {
+    return document.bands.flatMap((item, index) =>
+      item.elementIds.flatMap((id) => {
+        const element = elementsById.get(id)
+        if (!element?.geometry || (element.category !== 'control' && element.category !== 'unrepresented')) return []
+        const box = displayBox(preview?.get(id) ?? element.geometry)
+        const w = Math.max(sx(box.width), 1)
+        const h = Math.max(sy(box.height), 1)
+        // Mesma área mínima de clique do desenho (linhas finas).
+        const padX = Math.max(0, (MIN_HIT - w) / 2)
+        const padY = Math.max(0, (MIN_HIT - h) / 2)
+        const groupbox = element.control === 'groupbox'
+        return [
+          {
+            id,
+            rect: { left: sx(box.x) - padX, top: sy(tops[index]) + sy(box.y) - padY, width: w + padX * 2, height: h + padY * 2 },
+            groupbox,
+            titleBand: groupbox ? textLook(element, scale).font.px * zoom : 0,
+          },
+        ]
+      }),
+    )
+  }
+
+  function onControlPointerDown(event: ReactPointerEvent, pressed: LabElement) {
     if (bare) return
-    // Com uma ferramenta ativa, o clique segue para a folha e cria o controle ali.
+    // Com uma ferramenta ativa, o clique segue para a folha e cria o controle ali (também dentro de um GroupBox).
     if (tool || event.button !== 0) return
+    // GroupBox: só a borda e o título o selecionam; o interior passa o clique para o controle
+    // de dentro ou, sem controle no ponto, para o fundo da banda (seleção por área).
+    let element = pressed
+    if (pressed.control === 'groupbox') {
+      const [x, y] = local(event)
+      const hit = pickAt(candidates(), x, y)
+      const target = hit === null ? undefined : elementsById.get(hit)
+      if (!target) {
+        passThrough.current = true
+        return
+      }
+      element = target
+    }
+    passThrough.current = false
     pointerHandled.current = true
     const mode = selectModeOf(event)
     if (mode !== 'replace') {
@@ -281,6 +330,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
   }
 
   function onPaperPointerDown(event: ReactPointerEvent) {
+    // Pointerdown no fundo (ou desviado do interior de um GroupBox): nenhum controle tratou o gesto.
+    pointerHandled.current = false
     if (event.button !== 0 || bare) return
     const [x, y] = local(event)
     if (tool) {
@@ -343,7 +394,26 @@ export function DesignCanvas(props: DesignCanvasProps) {
     return found
   }
 
+  /**
+   * Clique que chega à folha sem passar por um controle. Quando um controle já tratou o
+   * pointerdown, o clique é do mesmo gesto e não pode limpar a seleção: acontece quando o
+   * controle selecionado sobe para cima de outro (z-[1]) entre o pointerdown e o pointerup, como
+   * um campo escolhido pelo interior de um GroupBox, e o navegador entrega o clique ao ancestral
+   * comum dos dois.
+   */
+  function onPaperClick(event: ReactMouseEvent) {
+    passThrough.current = false
+    if (!pointerHandled.current) return
+    pointerHandled.current = false
+    event.stopPropagation()
+  }
+
   function onControlClick(event: ReactMouseEvent, element: LabElement) {
+    // Clique de ponteiro (detail > 0) no interior vazio de um GroupBox: segue como clique no
+    // fundo (limpa a seleção). Clique de teclado ou leitor de tela nunca é desviado.
+    const through = passThrough.current
+    passThrough.current = false
+    if (through && event.detail > 0) return
     event.stopPropagation()
     if (tool || bare) return
     // Clique sem ponteiro antes (teclado ou leitor de tela): seleciona pelo modificador.
@@ -388,6 +458,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       data-variant={variant}
       data-tool={tool ?? undefined}
       onPointerDown={onPaperPointerDown}
+      onClick={onPaperClick}
       className={cn('relative shrink-0 touch-none', variant !== 'export' && 'shadow-[0_1px_4px_rgb(0_0_0/0.28)]')}
       style={{
         width: width * zoom,

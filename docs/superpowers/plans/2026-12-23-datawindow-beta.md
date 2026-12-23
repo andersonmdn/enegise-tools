@@ -107,3 +107,39 @@ Fora desta entrega (registrado): `downloadBlob` revoga a URL com `setTimeout(…
 - Alinhamento vertical do texto e métricas de fonte contra o GDI.
 - Gradientes (`brushmode` 1 a 5), imagem de fundo e transparência percentual (`transparency`) não desenhados.
 - Estilos de edição de Column (DropDownDataWindow, CheckBox, RadioButtons) desenhados como caixa simples.
+
+## Versão 0.1.0-beta.2 — experiência PO (2026-12-23)
+
+Origem: retorno de uma PO sobre dificuldade de navegação e de leitura das informações. Implementada e revisada na branch `feat/srd-reader-lab`; **CI e deploy ainda não executados** (a registrar depois do PR).
+
+### O que foi feito
+
+- **Bandas e controles** (antes "Estrutura"): por padrão a árvore mostra só as bandas existentes e os controles visuais de cada uma (controles desenhados e áreas de tipos sem representação, com posição). Metadados, opções do DataWindow, fonte de dados (table/SQL), colunas da tabela, grupos e instruções sem desenho ficam atrás de **Mostrar itens técnicos** (a árvore completa anterior). Nada é removido do documento nem da exportação; a seleção é preservada; há aviso quando o item selecionado é técnico.
+- **Campos de dados (n)** (antes "Campos", só no modo Editar): nome, tipo em linguagem comum (ex.: "Texto (até 10 caracteres)"), "Usado N vezes no layout" / "Não usado no layout" e botão "Inserir" com rótulo; id e tipo do SRD só com itens técnicos. Decisão: a aba fica no modo Editar porque é o ponto de inserção de Column; no Visualizar o campo aparece nas propriedades da Column. Causa da confusão anterior: ícone de colunas sem texto como única identificação do botão de inserir e "Nx"/"id N" técnicos.
+- **Propriedades Simples/Avançado** (modo Editar): "Simples" (padrão) é um subconjunto do catálogo experimental com nomes comuns: Conteúdo (texto exibido/título/texto do botão, formato de exibição), Aparência (fonte, tamanho em pontos, negrito, itálico, sublinhado, alinhamento, cor do texto, cor de fundo, borda, cor e espessura da linha, cor do preenchimento, mostrar elemento) e Layout (largura, altura, posição; início/fim para linhas; altura e cor para bandas), mais "Informações do campo" (somente leitura) para Column e aviso de fórmula para Compute. "Avançado" é o painel técnico anterior completo (nome técnico, valor original, origem, limitações, ausentes, referências, Mudar de banda). Ambos usam o mesmo `FieldModel` (`fieldsOf`), o mesmo commit do editor, o mesmo histórico (Desfazer/Refazer) e a mesma exportação. O Visualizar mantém o inspetor somente leitura.
+- **Segurança do Simples:** só edita valores com a forma esperada; valor por condição, valor bruto e atributo protegido (name, id, band, SQL) ficam bloqueados com "Ver no modo Avançado". Alinhamento (0–3) e borda (0–6) só com os códigos que o desenho já interpreta (`rendering/typography.ts`); outro código fica somente leitura. Cor pela fórmula RGB documentada; cor do sistema e transparência aparecem pelo nome, e escolher grava cor fixa. Negrito grava 700/400. `font.height` negativo = pontos; positivo é mostrado e gravado como unidade do DataWindow.
+- **GroupBox:** hit testing novo (`canvas-model.pickAt` / `onGroupBoxEdge`, usado em `DesignCanvas`). Prioridade: controle comum de cima que contém o ponto; depois borda (6 px de tela) ou faixa do título do GroupBox; senão o clique vale como clique no fundo. Seleção, Ctrl/Shift, arraste e criação de controles dentro do GroupBox funcionam; o GroupBox é selecionável por borda, título, lista e teclado. Sem solução por CSS/z-index.
+- **Versão:** `BETA_VERSION = 0.1.0-beta.2` em `components/beta.ts` (fonte única); o changelog público começa por essa versão (teste confere) e as notas de "Sobre esta versão" são lidas dele no build. Identificador "Beta 0.1.0-beta.2" ao lado do nome na barra superior; ao clicar, diálogo com versão, build (commit curto do `GITHUB_SHA` no Actions ou git local), data de compilação, origem (dev local / GitHub Actions / build local; nunca afirma "publicado"), aviso de alterações locais não commitadas, notas e limitações. Build vem de `define` no `vite.config.ts`; `package.json` mantém 0.0.0 (versão do hub).
+- Testes antigos do modo Editar passam `initialDetail="advanced"` (nova prop da página, como `initialMode`).
+
+### Decisões
+
+- **Z-order (trazer para frente / enviar para trás) NÃO implementado.** `compareTrees` (`edit/structure.ts`) recusa reordenar instruções e não há evidência de que a ordem das instruções no SRD represente a ordem visual do PowerBuilder. Decisão conservadora, a reavaliar com validação no PowerBuilder.
+- Aba de campos mantida no modo Editar (ver acima).
+
+### Evidências (somente locais)
+
+- `pnpm test:run`: 60 arquivos, 902 testes passando; `typecheck` ok; `lint` sem avisos novos (1 aviso anterior em `ado-markdown`); `build` ok.
+- Testes novos e fictícios: `tests/features/datawindow-srd-reader-lab/po-experience.test.tsx` (cenários A–E), `components/hit-test.test.ts`, `version.test.ts`; fixture `GROUPBOX_SRD` em `fixtures.ts`.
+- Revisões (`et-review`), ciclo 1: `et-revisor-tecnico` aprovou sem bloqueante (achados: lacunas de teste de valores atípicos e de Ctrl/área no GroupBox, flag `passThrough` obsoleta, preto em cor do sistema, teste de versão sem git); `et-revisor-qualidade` aprovou sem bloqueante e sem achado de privacidade (achados: teste de versão sem git, hash de build sujo, regex da versão no changelog, `charAt`, comentário do `ColorEditor`). Todos corrigidos e revalidados (902 testes); a reavaliação do `et-revisor-tecnico` aprovou as correções.
+- **Validação manual em navegador real** (build de produção local, Edge headless via DevTools Protocol, SRD sintético `d_grupo_ficticio` com GroupBox declarado depois dos controles): versão e "Sobre esta versão" (commit local com aviso de alterações não commitadas), árvore só com bandas e controles, clique no interior do GroupBox selecionando Column e Text (Visualizar e Editar), borda selecionando o GroupBox, interior vazio limpando a seleção, Simples por padrão, Negrito refletido no desenho e no Avançado (`font.weight=700`), Desfazer, nenhuma requisição de rede depois da importação. **Falha encontrada só no navegador real e corrigida:** a Column escolhida pelo interior do GroupBox sobe para cima dele (`z-[1]`) entre o pointerdown e o pointerup, e o navegador entrega o clique ao ancestral comum (a folha), que limpava a seleção; a folha passa a engolir esse clique (`onPaperClick`), com teste de regressão e aprovação do `et-revisor-tecnico`. O cancelamento do ponteiro também zera o estado pendente.
+- Nada disso é validação no PowerBuilder.
+
+### Limitações e pendências
+
+- Z-order não suportado.
+- O modo Simples não inclui propriedades ausentes no SRD (só no Avançado) nem "Mudar de banda".
+- "Mostrar itens técnicos" vale para a árvore e para a lista de campos.
+- Cores do sistema escolhidas viram RGB fixo; borda e alinhamento com códigos fora das listas só no Avançado.
+- O hash de build local reflete o HEAD (com aviso quando há alterações não commitadas).
+- **Pendente:** CI do PR, merge, deploy e confirmação da versão publicada no navegador. V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.

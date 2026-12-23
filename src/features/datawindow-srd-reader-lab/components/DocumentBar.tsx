@@ -2,7 +2,7 @@ import { Download, FileCode2, FolderOpen, ImageDown, MonitorPlay, PencilRuler, P
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { DocumentStatus } from '../use-editor'
-import { BETA_VERSION } from './beta'
+import { BETA_VERSION, versionLabel } from './beta'
 
 export type WorkspaceMode = 'view' | 'edit'
 
@@ -22,6 +22,8 @@ interface DocumentBarProps {
   onOpen: () => void
   onClose: () => void
   onHelp: () => void
+  /** Abre "Sobre esta versão" (versão, build e notas). */
+  onAbout: () => void
   /** Presente só com documento carregado. */
   onExport?: () => void
   mode?: WorkspaceMode
@@ -37,17 +39,22 @@ interface DocumentBarProps {
  * no modo de edição.
  */
 export function DocumentBar(props: DocumentBarProps) {
-  const { fileName, status, canClose, onOpen, onClose, onHelp, onExport, mode, onModeChange, onPresent, onImage, onPrint } = props
+  const { fileName, status, canClose, onOpen, onClose, onHelp, onAbout, onExport, mode, onModeChange, onPresent, onImage, onPrint } = props
   const editing = mode === 'edit'
   return (
     <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b py-1.5 pl-3 pr-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <h1 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-          DataWindow Editor
-          <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent" title={`Versão ${BETA_VERSION}`}>
-            Beta
-          </span>
-        </h1>
+        <h1 className="text-sm font-semibold text-ink">DataWindow Editor</h1>
+        <button
+          type="button"
+          onClick={onAbout}
+          data-testid="beta-version"
+          title={`${versionLabel()} — sobre esta versão`}
+          aria-label={`${versionLabel()}: sobre esta versão`}
+          className="focus-ring -ml-1 rounded px-1 py-0.5 text-[11px] font-medium text-ink-faint hover:bg-raised hover:text-ink"
+        >
+          <span className="font-semibold uppercase tracking-wide text-accent">Beta</span> <span className="tabular-nums">{BETA_VERSION}</span>
+        </button>
         <span aria-hidden className="h-4 w-px bg-line" />
         <FileCode2 aria-hidden className="size-4 shrink-0 text-ink-faint" />
         <p className="min-w-0 max-w-[40ch] truncate font-mono text-sm text-ink">

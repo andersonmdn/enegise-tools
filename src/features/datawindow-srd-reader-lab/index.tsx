@@ -2,11 +2,12 @@ import { useCallback, useRef, useState, type DragEvent } from 'react'
 import { FileUp, FolderOpen, Loader2, ShieldCheck } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { BETA_VERSION, PRIVACY_POINTS } from './components/beta'
+import { AboutDialog } from './components/AboutDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { DocumentBar, type WorkspaceMode } from './components/DocumentBar'
 import { HelpDialog } from './components/HelpDialog'
 import { LoadFailure } from './components/LoadFailure'
-import { Workspace } from './components/Workspace'
+import { Workspace, type DetailLevel } from './components/Workspace'
 import type { DocumentStatus } from './use-editor'
 import { useLabSession, type LabState } from './use-lab-session'
 
@@ -18,9 +19,17 @@ type Pending = { readonly kind: 'close' } | { readonly kind: 'choose' } | { read
  * DataWindow para consulta, apresentação, imagem e impressão. A edição e a exportação de SRD
  * continuam disponíveis como recurso experimental (modo Editar). Tudo neste navegador.
  */
-export default function SrdReaderLabPage({ initialMode = 'view' }: { initialMode?: WorkspaceMode } = {}) {
+export default function SrdReaderLabPage({
+  initialMode = 'view',
+  initialDetail = 'simple',
+}: {
+  initialMode?: WorkspaceMode
+  /** Experiência inicial de árvore e propriedades: Simples (PO, padrão) ou Avançado (técnico). */
+  initialDetail?: DetailLevel
+} = {}) {
   const { state, open, close } = useLabSession()
   const [help, setHelp] = useState(false)
+  const [about, setAbout] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -93,7 +102,9 @@ export default function SrdReaderLabPage({ initialMode = 'view' }: { initialMode
           onClose={() => request({ kind: 'close' })}
           onStatusChange={onStatusChange}
           initialMode={initialMode}
+          initialDetail={initialDetail}
           onHelp={() => setHelp(true)}
+          onAbout={() => setAbout(true)}
         />
       ) : (
         <>
@@ -104,6 +115,7 @@ export default function SrdReaderLabPage({ initialMode = 'view' }: { initialMode
             onOpen={() => request({ kind: 'choose' })}
             onClose={() => request({ kind: 'close' })}
             onHelp={() => setHelp(true)}
+            onAbout={() => setAbout(true)}
           />
           <Body state={state} onChoose={() => request({ kind: 'choose' })} />
         </>
@@ -117,6 +129,9 @@ export default function SrdReaderLabPage({ initialMode = 'view' }: { initialMode
 
       <Dialog open={help} onOpenChange={setHelp}>
         {help && <HelpDialog onClose={() => setHelp(false)} />}
+      </Dialog>
+      <Dialog open={about} onOpenChange={setAbout}>
+        {about && <AboutDialog onClose={() => setAbout(false)} />}
       </Dialog>
 
       <ConfirmDialog
