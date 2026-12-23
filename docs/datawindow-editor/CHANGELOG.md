@@ -1,5 +1,23 @@
 # DataWindow Editor — changelog
 
+## 0.1.0-beta.6 — 2026-12-23
+
+Editor menos carregado: lateral direita mais limpa, Padrões numa janela ampla e laterais com largura ajustável.
+
+### Novo
+
+- **Lateral de detalhes mais limpa no modo Simples:** Propriedades fica em destaque; Alterações, Origem no SRD, Diagnósticos e Arquivo ficam no menu **Mais**, com os contadores. A aba escolhida pelo Mais aparece na barra enquanto estiver aberta. No modo **Avançado**, tudo continua com acesso direto.
+- O seletor **Simples / Avançado** e o botão **Padrões** ficam no topo da lateral, valendo para todas as abas.
+- **Padrões numa janela ampla** (quase a tela toda): resumo com os cinco estados (Conforme, Divergente, Requer informação, Não verificável, Não aplicável), que também filtram a lista; busca por Column ou campo; filtros por tipo de campo e por aplicação automática segura; lista compacta com Campo, Categoria, Situação, Resumo e Ação; e, ao lado, os detalhes da Column escolhida (informações do campo e todas as regras, com valor atual, recomendado e motivo).
+- Na janela: **Aplicar** uma regra, todas as seguras de uma Column (na lista) ou as marcadas, sempre com prévia e numa única entrada do Ctrl+Z; **Desfazer** e **Refazer** no rodapé; menu **Perfil** para carregar, exportar ou voltar à demonstração.
+- Fechar e reabrir a janela mantém a análise, as informações dadas, as marcações, a busca e a Column em detalhe.
+- **Laterais redimensionáveis:** arraste a divisória da estrutura ou dos detalhes (ou use as setas com o foco nela; Shift acelera, Home e End vão aos limites). O desenho ocupa o resto. Há larguras mínimas e máximas, e as escolhidas valem para os próximos arquivos enquanto a página estiver aberta (nada é guardado no navegador).
+
+### Mudanças
+
+- Padrões deixou de ser uma aba da lateral. "Escolher posição no desenho" (Nova Column com padrão) fecha a janela para o clique no desenho; depois de inserir, a lateral mostra as propriedades da Column nova.
+- Em áreas estreitas, as laterais continuam abrindo por cima do desenho, com largura fixa.
+
 ## 0.1.0-beta.5 — 2026-12-23
 
 Padrões de DataWindow: analisar a conformidade das Columns com um perfil de padrões e aplicar as recomendações escolhidas.

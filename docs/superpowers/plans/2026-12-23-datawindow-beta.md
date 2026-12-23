@@ -275,3 +275,52 @@ Classificação quando estilo e tipo não bastam; NOT NULL; tamanho de numérico
 
 - Pendente: commit, PR, CI, merge e deploy ainda não feitos.
 - V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.
+
+## 0.1.0-beta.6 — lateral de detalhes, janela de Padrões e laterais redimensionáveis
+
+### Objetivo
+
+Deixar o editor menos carregado para o PO sem perder recursos técnicos, e dar mais liberdade para distribuir o espaço entre estrutura, desenho e propriedades. Não altera parser, exportação nem regras de padrões.
+
+### O que foi feito
+
+- **Lateral direita** (`Workspace.tsx`): o seletor Simples/Avançado e o botão **Padrões** ficam no topo da lateral, em todas as abas. No modo Editar com Simples, só **Propriedades** fica fixa; **Alterações (n)**, **Origem no SRD**, **Diagnósticos (n)** e **Arquivo** ficam no menu **Mais** (contadores no menu e no nome acessível do botão; badge de alterações no botão). A aba aberta pelo Mais aparece na barra enquanto estiver ativa. No Avançado, todas ficam diretas. No modo Visualizar, Origem e Diagnósticos vão para o Mais quando "Mostrar itens técnicos" está desligado. Nada foi removido.
+- **Janela de Padrões** (`components/StandardsDialog.tsx`, renomeado de `StandardsPanel.tsx`; placement `wide` em `src/components/ui/dialog.tsx`: até 1400 px, 95vw x 90vh, quase a tela toda em telas pequenas):
+  - cabeçalho com título, arquivo, perfil, estado da análise, Simples/Avançado, menu **Perfil** (carregar, exportar, usar demonstração) e fechar;
+  - resumo com 5 estados que filtram a lista; busca; filtros secundários (tipo de campo, só com aplicação segura, mostrar regras conformes);
+  - lista com Campo, Categoria, Situação, Resumo e Ação, com marcar seguras por Column e **Aplicar (n)** por Column;
+  - detalhes da Column (FieldForm e regras com atual, recomendado, motivo, bloqueio e informação pendente) e **Nova Column com padrão**;
+  - rodapé com Desfazer/Refazer, Selecionar seguras e Revisar e aplicar;
+  - reaproveita as funções de `standards/` (`analyze`, `withPreflight`, `ordered`, `batchLabel`, `applyChanges` via `Workspace.applyStandards`): nenhuma regra nova ou duplicada.
+  - O estado de apresentação fica em `components/standards-view.ts`, guardado pelo Workspace: fechar e reabrir mantém análise, informações, marcações, busca, filtros e item em detalhe. O aviso da última aplicação é limpo ao reabrir. As marcações usadas numa aplicação são descartadas (não voltam ao desfazer). **Escolher posição no desenho** fecha a janela.
+- **Laterais redimensionáveis**: `src/components/ui/panel-resizer.tsx` (`role=separator`, `aria-valuenow/min/max`, `aria-controls`; ponteiro com captura quando disponível, com `pointerup`, `pointercancel` e `lostpointercapture` encerrando; body sem seleção durante o arraste, limpo também ao desmontar; mouse movido sem botão encerra um arraste que perdeu o soltar; um ponteiro por vez; teclado com setas de 16 px, Shift 64 px, Home/End). Limites em `components/panel-widths.ts` (função pura): mínimos de 190 px (estrutura), 270 px (detalhes) e 480 px (desenho); máximos de 40% e 45% da área e o que sobra com o desenho em 480 px e a outra lateral como está. Janela estreitada contém as duas laterais proporcionalmente e elas voltam ao alargar. As larguras ficam na página (`index.tsx`), só em memória, e valem entre arquivos na sessão. Abaixo de 880/1168 px de área, os painéis continuam flutuantes (comportamento anterior), com largura fixa.
+
+### Decisões
+
+- Versão **0.1.0-beta.6** (uma versão por entrega).
+- Sem persistência em `localStorage` (regra de arquitetura).
+- Padrões não reabre sozinho depois de inserir Column com padrão; a mensagem orienta a revisar em Padrões.
+- Componentes reutilizáveis novos no design system: `PanelResizer`, `DropdownMenuItem`/`Separator`/`Note`, `DialogClose` e o placement `wide`.
+- `isolation.test.ts` não foi afrouxado: o prop `history` foi renomeado para `undoRedo` para respeitar a regra.
+
+### Evidências (somente locais)
+
+- `pnpm test:run`: antes 973 testes em 65 arquivos (registro da 0.1.0-beta.5); depois 996/996 testes em 67 arquivos (30,7 s) na validação final; testes do Beta: 519 em 41 arquivos.
+- Testes novos: `standards-dialog.test.tsx` (11 cenários), `details-layout.test.tsx` (10) e `components/panel-widths.test.ts` (7).
+- `pnpm typecheck` ok; `pnpm lint` sem erros (avisos preexistentes em `Workspace.tsx`, `preserve-manual-memoization`, e em `ado-markdown`); `pnpm build` ok.
+- Validação visual local no Chrome headless contra o servidor de desenvolvimento, com SRD fictício de 24 Columns: modo Simples, Mais aberto, Avançado, janela com lista, com detalhe, com filtros, Column classificada e prévia, laterais arrastadas para 372/485 px com desenho em 533 px, viewports de 1024 e 820 px e janela a 820 px. Nenhuma requisição externa e nenhum erro de página.
+- Revisões: `et-revisor-tecnico` e `et-revisor-qualidade` aprovaram com ressalvas, sem bloqueantes. Corrigidos: salto do divisor com larguras contidas, marcações reaparecendo após desfazer, limpeza das classes do body ao desmontar, chaves duplicadas para Columns de mesmo nome, aviso antigo ao reabrir, prop morto `onSelect`, título duplicado para leitor de tela, atributo data renomeado, comentário sobre largura fixa no modo flutuante e captura de ponteiro tolerante a `NotFoundError`.
+
+### Limitações
+
+- As abas da lateral não têm navegação por setas (preexistente).
+- Em telas pequenas, a lista e os detalhes da janela empilham e a lista fica baixa.
+- O painel flutuante ignora a largura escolhida.
+- As larguras não persistem após recarregar a página.
+- O atalho Ctrl+Z não age dentro da janela de Padrões (use Desfazer/Refazer do rodapé).
+- Esc dentro da busca limpa o campo e fecha a janela.
+
+### Publicação
+
+- Pendente. Commit e PR serão preparados com arquivos selecionados; merge e deploy dependem de autorização.
+- V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.

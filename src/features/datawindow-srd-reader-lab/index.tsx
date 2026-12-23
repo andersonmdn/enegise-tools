@@ -7,6 +7,7 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import { DocumentBar, type WorkspaceMode } from './components/DocumentBar'
 import { HelpDialog } from './components/HelpDialog'
 import { LoadFailure } from './components/LoadFailure'
+import { DEFAULT_PANEL_WIDTHS, type PanelWidths } from './components/panel-widths'
 import { Workspace, type DetailLevel } from './components/Workspace'
 import type { DocumentStatus } from './use-editor'
 import { useLabSession, type LabState } from './use-lab-session'
@@ -33,6 +34,8 @@ export default function SrdReaderLabPage({
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
+  // Larguras das laterais: valem entre arquivos enquanto a página está aberta (só memória).
+  const [panelWidths, setPanelWidths] = useState<PanelWidths>(DEFAULT_PANEL_WIDTHS)
   // Atualizado pelo editor; só "modificado" pede confirmação.
   const status = useRef<DocumentStatus | null>(null)
   const onStatusChange = useCallback((next: DocumentStatus) => {
@@ -105,6 +108,8 @@ export default function SrdReaderLabPage({
           initialDetail={initialDetail}
           onHelp={() => setHelp(true)}
           onAbout={() => setAbout(true)}
+          panelWidths={panelWidths}
+          onPanelWidthsChange={setPanelWidths}
         />
       ) : (
         <>

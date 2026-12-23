@@ -8,6 +8,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  ChevronDown,
   Circle,
   Columns3,
   CopyPlus,
@@ -37,6 +38,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { ContextMenu, type ContextAction, type ContextEntry, type ContextMenuState } from '@/components/ui/context-menu'
 import { Dialog } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { PanelResizer } from '@/components/ui/panel-resizer'
 import { cn } from '@/lib/utils'
 import { downloadBytes } from '../edit/download'
 import type { ExportResult } from '../edit/export'
@@ -70,8 +73,11 @@ import { useEditor, type CommitResult, type DocumentStatus } from '../use-editor
 import type { PlannedChange } from '../standards/analyze'
 import { applyChanges, ordered, standardizeNewColumn } from '../standards/apply'
 import { INITIAL_STANDARDS, type StandardsState } from '../standards/session'
-import { StandardsPanel } from './StandardsPanel'
+import { StandardsDialog } from './StandardsDialog'
+import { INITIAL_STANDARDS_VIEW, type StandardsView } from './standards-view'
 import { BatchPropertiesPanel } from './BatchPropertiesPanel'
+import { DetailToggle, type DetailLevel } from './DetailToggle'
+import { DEFAULT_PANEL_WIDTHS, panelBounds, type PanelWidths } from './panel-widths'
 import { ChangesPanel } from './ChangesPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { bandHeight, isMovable, type CanvasContextTarget, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
@@ -99,7 +105,17 @@ import { StructureTree } from './StructureTree'
 import { fitZoom, GUTTER, PAPER_MARGIN, stepZoom } from './zoom'
 
 type Loaded = Extract<LabLoad, { status: 'loaded' }>
-type Tab = 'inspect' | 'document' | 'properties' | 'standards' | 'changes' | 'source' | 'diagnostics' | 'file'
+type Tab = 'inspect' | 'document' | 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
+/**
+ * Aba da lateral de detalhes. `secondary`: no modo Simples fica no menu "Mais", que preserva o
+ * contador (`count`); no Avançado, aparece direto, como as principais.
+ */
+interface TabDef {
+  readonly id: Tab
+  readonly label: string
+  readonly count?: number
+  readonly secondary?: boolean
+}
 type PanelId = 'tree' | 'details'
 type LeftTab = 'tree' | 'fields'
 /**
@@ -200,10 +216,15 @@ interface WorkspaceProps {
   initialDetail?: DetailLevel
   onHelp: () => void
   onAbout: () => void
+  /**
+   * Larguras das laterais escolhidas pelo usuário, guardadas pela página para valer entre arquivos
+   * durante a sessão (só memória; nada do documento). Sem elas, valem só para este arquivo.
+   */
+  panelWidths?: PanelWidths
+  onPanelWidthsChange?: (widths: PanelWidths) => void
 }
 
-/** Nível de detalhe: Simples (PO) ou Avançado (técnico). Só muda a apresentação. */
-export type DetailLevel = 'simple' | 'advanced'
+export type { DetailLevel }
 
 /**
  * Editor experimental no layout do protótipo: barra do documento, ferramentas, barra de layout,
@@ -214,7 +235,18 @@ export type DetailLevel = 'simple' | 'advanced'
  * nenhuma edição muda. A **referência** da seleção recebe as alças, o foco do teclado e serve de
  * base para alinhar e igualar dimensões.
  */
-export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode = 'view', initialDetail = 'simple', onHelp, onAbout }: WorkspaceProps) {
+export function Workspace({
+  result,
+  onOpen,
+  onClose,
+  onStatusChange,
+  initialMode = 'view',
+  initialDetail = 'simple',
+  onHelp,
+  onAbout,
+  panelWidths,
+  onPanelWidthsChange,
+}: WorkspaceProps) {
   const editor = useEditor(result)
   const { document } = editor
   const elementsById = useMemo(() => indexElements(document), [document])
@@ -272,10 +304,24 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   const [menu, setMenu] = useState<OpenMenu | null>(null)
   /** Padrões de DataWindow: perfil e informações do usuário, só na memória deste documento. */
   const [standards, setStandards] = useState<StandardsState>(INITIAL_STANDARDS)
-  /** "Aplicar padrão à Column": nome da Column analisada sozinha na aba Padrões. */
+  /** "Aplicar padrão à Column": nome da Column analisada sozinha na janela de Padrões. */
   const [standardsScope, setStandardsScope] = useState<string | null>(null)
-  /** Campo da próxima Column inserida com padrão (aba Padrões, "Nova Column com padrão"). */
+  /** Janela de Padrões aberta; o estado dela (marcações, filtros, item em detalhe) sobrevive ao fechar. */
+  const [standardsOpen, setStandardsOpen] = useState(false)
+  const [standardsView, setStandardsView] = useState<StandardsView>(INITIAL_STANDARDS_VIEW)
+  /** Campo da próxima Column inserida com padrão (janela de Padrões, "Nova Column com padrão"). */
   const [standardInsert, setStandardInsert] = useState<number | null>(null)
+  /** Larguras pedidas das laterais: da página, se ela as guarda; senão, só deste arquivo. */
+  const [ownWidths, setOwnWidths] = useState<PanelWidths>(panelWidths ?? DEFAULT_PANEL_WIDTHS)
+  const requestedWidths = panelWidths ?? ownWidths
+  const setPanelWidth = (panel: keyof PanelWidths, width: number) => {
+    // Laterais ao lado do desenho partem da largura exibida (não da pedida): se a janela estreitou e
+    // as contém, ajustar uma não faz a outra nem o divisor saltarem. Fechadas ou por cima, mantêm a pedida.
+    const shown = (side: keyof PanelWidths) => (canDock[side] && docked[side] ? bounds[side].width : requestedWidths[side])
+    const next = { tree: shown('tree'), details: shown('details'), [panel]: width }
+    setOwnWidths(next)
+    onPanelWidthsChange?.(next)
+  }
   /** Ao fechar o menu, o foco volta ao elemento de origem ou vai ao painel de propriedades. */
   const [menuFocus, setMenuFocus] = useState<{ readonly origin: 'canvas' | 'tree' | 'band'; readonly properties: boolean } | null>(null)
   const keyboardMenuAt = useRef(0)
@@ -349,6 +395,11 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     details: !size.workspace || size.workspace >= DOCK_BOTH,
   }
   const isOpen = (panel: PanelId) => (canDock[panel] ? docked[panel] : floating === panel)
+  // Só as laterais ao lado do desenho são redimensionáveis; as que abrem por cima têm largura fixa.
+  const bounds = panelBounds(size.workspace, requestedWidths, {
+    tree: canDock.tree && docked.tree,
+    details: canDock.details && docked.details,
+  })
   const bandHeights = useMemo(
     () => new Map(document.bands.map((band) => [band.id, bandHeight(band, elementsById)])),
     [document, elementsById],
@@ -377,6 +428,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     // A ferramenta de criação nunca passa de um modo para o outro.
     setTool(null)
     setToolField(null)
+    setStandardsOpen(false)
     setTab(next === 'view' ? 'inspect' : 'properties')
   }
 
@@ -598,13 +650,16 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   function armStandardInsert(fieldIndex: number) {
     chooseTool('column', fieldIndex)
     setStandardInsert(fieldIndex)
+    // A posição é escolhida no desenho: a janela sai da frente e reabre como estava pelo botão Padrões.
+    setStandardsOpen(false)
     note('Clique no desenho para posicionar a Column; ela nasce com o padrão do perfil')
   }
 
   function openStandards(columnName: string | null) {
     setStandardsScope(columnName)
-    setTab('standards')
-    if (!isOpen('details')) togglePanel('details')
+    // Marcações, filtros e item em detalhe continuam; o aviso da última aplicação não.
+    setStandardsView((current) => ({ ...current, outcome: null }))
+    setStandardsOpen(true)
   }
 
   /** Geometria de referência do modelo: a do controle do arquivo ou o tamanho padrão do sintético. */
@@ -673,14 +728,16 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     if (!outcome.ok) return outcome.error
     if (pick.source === 'synthetic') setSyntheticKeys((current) => new Set([...current, key]))
     setSelection(single(key))
-    setTab(standard ? 'standards' : 'properties')
+    setTab('properties')
     if (standard) {
       setStandardInsert(null)
       setStandardsScope(null)
       if (degraded) {
-        note('Column inserida sem o padrão: o conjunto de alterações foi recusado; revise na aba Padrões', 'warning')
+        note('Column inserida sem o padrão: o conjunto de alterações foi recusado; revise em Padrões', 'warning')
         return null
       }
+      note('Column inserida com o padrão do perfil numa única operação (Ctrl+Z desfaz); revise em Padrões')
+      return null
     }
     const source = pick.source === 'document' ? `${elementTitle(pick.element)} (modelo do próprio arquivo)` : 'modelo sintético da ferramenta'
     if (kind === 'column') {
@@ -1181,22 +1238,28 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
         ? elementTitle(selectedElements[0])
         : `${selectedElements.length} selecionados · referência: ${selected ? elementTitle(selected) : '—'}`
 
-  const tabs: { id: Tab; label: string }[] = viewing
+  // Visualizar: o nível técnico é o da árvore ("itens técnicos"); Editar: o seletor Simples/Avançado.
+  const technical = viewing ? technicalTree : propertiesView === 'advanced'
+  const diagnosticsCount = document.diagnostics.length
+  const allTabs: readonly TabDef[] = viewing
     ? [
         { id: 'inspect', label: 'Propriedades' },
         { id: 'document', label: 'Documento' },
-        { id: 'source', label: 'Origem no SRD (avançado)' },
-        { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length}, avançado)` },
+        { id: 'source', label: 'Origem no SRD', secondary: true },
+        { id: 'diagnostics', label: 'Diagnósticos', count: diagnosticsCount, secondary: true },
       ]
     : [
         { id: 'properties', label: 'Propriedades' },
-        { id: 'standards', label: 'Padrões' },
-        { id: 'changes', label: `Alterações (${editor.changes})` },
-        { id: 'source', label: 'Origem no SRD' },
-        { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length})` },
-        { id: 'file', label: 'Arquivo' },
+        { id: 'changes', label: 'Alterações', count: editor.changes, secondary: true },
+        { id: 'source', label: 'Origem no SRD', secondary: true },
+        { id: 'diagnostics', label: 'Diagnósticos', count: diagnosticsCount, secondary: true },
+        { id: 'file', label: 'Arquivo', secondary: true },
       ]
-  const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id
+  const tabLabel = (item: TabDef) => (item.count === undefined ? item.label : `${item.label} (${item.count})`)
+  const activeTab = allTabs.some((item) => item.id === tab) ? tab : allTabs[0].id
+  const moreTabs = technical ? [] : allTabs.filter((item) => item.secondary)
+  // Aba aberta pelo "Mais" aparece na barra enquanto estiver ativa, com o contador.
+  const tabs = allTabs.filter((item) => technical || !item.secondary || item.id === activeTab)
   useEffect(() => {
     latest.current = { menuFocus, selectedId, menuOpen: menu !== null }
   }, [menuFocus, selectedId, menu])
@@ -1265,7 +1328,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
 
       <div ref={workspaceRef} className="relative flex min-h-0 flex-1">
         {isOpen('tree') && (
-          <Panel title="Estrutura" side="left" floating={!canDock.tree} onClose={() => setFloating(null)}>
+          <Panel id="editor-structure-panel" title="Estrutura" side="left" floating={!canDock.tree} width={bounds.tree.width} onClose={() => setFloating(null)}>
             <div role="tablist" aria-label="Painel lateral" className="flex shrink-0 gap-0.5 border-b p-1.5">
               {(
                 [
@@ -1318,6 +1381,17 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
               />
             )}
           </Panel>
+        )}
+        {isOpen('tree') && canDock.tree && (
+          <PanelResizer
+            label="Largura da estrutura"
+            controls="editor-structure-panel"
+            side="left"
+            value={bounds.tree.width}
+            min={bounds.tree.min}
+            max={bounds.tree.max}
+            onChange={(width) => setPanelWidth('tree', width)}
+          />
         )}
 
         <section aria-label="Visualização do DataWindow" className="flex min-w-0 flex-1 flex-col">
@@ -1375,29 +1449,85 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
           </div>
         </section>
 
+        {isOpen('details') && canDock.details && (
+          <PanelResizer
+            label="Largura dos detalhes"
+            controls="editor-details-panel"
+            side="right"
+            value={bounds.details.width}
+            min={bounds.details.min}
+            max={bounds.details.max}
+            onChange={(width) => setPanelWidth('details', width)}
+          />
+        )}
         {isOpen('details') && (
-          <Panel title="Detalhes" side="right" floating={!canDock.details} onClose={() => setFloating(null)}>
-            <div role="tablist" aria-label="Painel de detalhes" className="flex shrink-0 flex-wrap gap-0.5 border-b p-1.5">
-              {tabs.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === item.id}
-                  onClick={() => setTab(item.id)}
-                  className={cn(
-                    'focus-ring rounded px-2 py-1 text-xs font-medium transition-colors coarse:py-2.5',
-                    activeTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
-                  )}
+          <Panel id="editor-details-panel" title="Detalhes" side="right" floating={!canDock.details} width={bounds.details.width} onClose={() => setFloating(null)}>
+            {!viewing && (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b px-1.5 py-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-haspopup="dialog"
+                  title="Analisar e aplicar os padrões do perfil, numa janela ampla"
+                  onClick={() => openStandards(null)}
+                  className="h-7 shrink-0 gap-1.5 px-2 text-xs coarse:h-10"
                 >
-                  {item.label}
-                </button>
-              ))}
+                  <ListChecks aria-hidden className="size-3.5" />
+                  Padrões
+                </Button>
+                <DetailToggle value={propertiesView} onChange={setPropertiesView} label="Apresentação das propriedades" />
+              </div>
+            )}
+            <div className="flex shrink-0 items-center gap-1 border-b px-1.5 py-1.5">
+              <div role="tablist" aria-label="Painel de detalhes" className="flex min-w-0 flex-1 flex-wrap gap-0.5">
+                {tabs.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === item.id}
+                    onClick={() => setTab(item.id)}
+                    className={cn(
+                      'focus-ring rounded px-2 py-1 text-xs font-medium transition-colors coarse:py-2.5',
+                      activeTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+                    )}
+                  >
+                    {tabLabel(item)}
+                  </button>
+                ))}
+              </div>
+              {moreTabs.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Mais: ${moreTabs.map(tabLabel).join(', ')}`}
+                      className="h-7 shrink-0 gap-1 px-2 text-xs coarse:h-10"
+                    >
+                      Mais
+                      {!viewing && editor.changes > 0 && (
+                        <span aria-hidden title={`${editor.changes} alterações`} className="rounded-full bg-accent/15 px-1.5 text-[11px] tabular-nums text-ink">
+                          {editor.changes}
+                        </span>
+                      )}
+                      <ChevronDown aria-hidden className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    {moreTabs.map((item) => (
+                      <DropdownMenuItem key={item.id} onSelect={() => setTab(item.id)} trailing={item.count}>
+                        {item.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
             <div
               ref={detailsRef}
               role="tabpanel"
-              aria-label={tabs.find((item) => item.id === activeTab)!.label}
+              aria-label={tabLabel(allTabs.find((item) => item.id === activeTab)!)}
               // Recebe o foco ao abrir as propriedades pelo menu contextual.
               tabIndex={-1}
               className="min-h-0 flex-1 overflow-auto focus:outline-none"
@@ -1412,33 +1542,6 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                     <FileSummary result={result} />
                   </div>
                 </>
-              )}
-              {activeTab === 'properties' && (
-                <div role="group" aria-label="Apresentação das propriedades" className="flex items-center gap-2 border-b px-3 py-1.5">
-                  <span className="text-[11px] text-ink-faint">Mostrar</span>
-                  <div className="flex rounded-md border border-line p-0.5">
-                    {(
-                      [
-                        { id: 'simple', label: 'Simples', title: 'Propriedades principais, com nomes em linguagem comum' },
-                        { id: 'advanced', label: 'Avançado', title: 'Todas as propriedades, com nomes técnicos, origem no SRD e limitações' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={propertiesView === item.id}
-                        title={item.title}
-                        onClick={() => setPropertiesView(item.id)}
-                        className={cn(
-                          'focus-ring rounded px-2 py-0.5 text-xs font-medium transition-colors coarse:py-2',
-                          propertiesView === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
-                        )}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               )}
               {activeTab === 'properties' &&
                 propertiesView === 'advanced' &&
@@ -1493,22 +1596,6 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                     />
                   </>
                 ))}
-              {activeTab === 'standards' && (
-                <StandardsPanel
-                  document={document}
-                  tree={editor.tree}
-                  original={result.original.tree}
-                  detail={propertiesView}
-                  state={standards}
-                  onStateChange={setStandards}
-                  onlyColumn={standardsScope}
-                  onShowAll={() => setStandardsScope(null)}
-                  onApply={applyStandards}
-                  onSelect={(id) => select(id, 'outside')}
-                  onInsertColumn={armStandardInsert}
-                  insertArmed={standardInsert}
-                />
-              )}
               {activeTab === 'changes' && (
                 <ChangesPanel report={editor.report} elementsById={elementsById} onSelect={(id) => select(id, 'outside')} onRestore={editor.restore} />
               )}
@@ -1536,6 +1623,39 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
           <ExportDialog originalName={result.file.name} result={exporting} onDownload={download} onCancel={() => setExporting(null)} />
         )}
       </Dialog>
+      {!viewing && (
+        <StandardsDialog
+          open={standardsOpen}
+          onOpenChange={setStandardsOpen}
+          fileName={result.file.name}
+          document={document}
+          tree={editor.tree}
+          original={result.original.tree}
+          detail={propertiesView}
+          onDetailChange={setPropertiesView}
+          state={standards}
+          onStateChange={setStandards}
+          view={standardsView}
+          onViewChange={setStandardsView}
+          onlyColumn={standardsScope}
+          onShowAll={() => setStandardsScope(null)}
+          onApply={applyStandards}
+          onSelect={(id) => {
+            setStandardsOpen(false)
+            select(id, 'outside')
+          }}
+          onInsertColumn={armStandardInsert}
+          insertArmed={standardInsert}
+          undoRedo={{
+            canUndo: editor.canUndo,
+            canRedo: editor.canRedo,
+            undoLabel: editor.undoLabel,
+            redoLabel: editor.redoLabel,
+            onUndo: editor.undo,
+            onRedo: editor.redo,
+          }}
+        />
+      )}
       <ConfirmDialog
         open={confirmRemove !== null}
         title="Excluir controles"
@@ -1624,28 +1744,37 @@ function Absence({ element }: { element: LabElement }) {
   )
 }
 
+/**
+ * Ao lado do desenho, a largura vem do divisor (`PanelResizer`, que também desenha a borda). Por
+ * cima do desenho (área estreita), o painel tem largura fixa: a escolhida no divisor não vale ali.
+ */
 const SIDES = {
-  left: { docked: 'w-64 border-r', floating: 'sm:right-auto sm:w-64 sm:border-r' },
-  right: { docked: 'w-80 border-l', floating: 'sm:left-auto sm:w-80 sm:border-l' },
+  left: { floating: 'sm:right-auto sm:w-64 sm:border-r' },
+  right: { floating: 'sm:left-auto sm:w-80 sm:border-l' },
 }
 
 interface PanelProps {
+  id: string
   title: string
   side: keyof typeof SIDES
   /** Por cima do desenho em vez de ao lado; no celular, uma folha na parte de baixo. */
   floating: boolean
+  /** Largura ao lado do desenho, em pixels CSS. */
+  width: number
   onClose: () => void
   children: React.ReactNode
 }
 
-function Panel({ title, side, floating, onClose, children }: PanelProps) {
+function Panel({ id, title, side, floating, width, onClose, children }: PanelProps) {
   return (
     <aside
+      id={id}
       aria-label={title}
+      style={floating ? undefined : { width }}
       className={cn(
         'flex min-h-0 shrink-0 flex-col bg-surface',
         floating && 'absolute inset-x-0 bottom-0 z-30 h-3/5 border-t shadow-overlay sm:top-0 sm:h-auto sm:border-t-0',
-        floating ? SIDES[side].floating : SIDES[side].docked,
+        floating && SIDES[side].floating,
       )}
     >
       {floating && (
