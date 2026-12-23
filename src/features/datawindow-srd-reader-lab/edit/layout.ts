@@ -9,6 +9,9 @@ import type { Geometry, LabElement } from '../model/types'
  * arredondadas a partir do acumulado, para o erro não crescer ao longo da fila.
  */
 
+/** Banda que cresce com os controles (regra em `band-fit.ts`). */
+export const GROWABLE_BAND = 'detail'
+
 export type AlignEdge = 'left' | 'hcenter' | 'right' | 'top' | 'vmiddle' | 'bottom'
 export type Axis = 'horizontal' | 'vertical'
 export type Dimension = 'width' | 'height'
@@ -143,6 +146,7 @@ export function equalize(items: readonly Placed[], dimension: Dimension, referen
 /**
  * Desloca todos pela mesma distância, limitada para nenhum controle passar da borda esquerda
  * ou superior, nem do fim da sua banda (controles já fora desses limites não restringem).
+ * A banda Detail não limita para baixo: ela cresce com o controle (`band-fit.ts`).
  * Mantém as distâncias relativas entre eles.
  */
 export function clampDelta(items: readonly Placed[], dx: number, dy: number, bandHeights: ReadonlyMap<string, number>): [number, number] {
@@ -153,7 +157,7 @@ export function clampDelta(items: readonly Placed[], dx: number, dy: number, ban
     const box = boundsOf(item.geometry)
     if (box.x >= 0) minDx = Math.max(minDx, -box.x)
     if (box.y >= 0) minDy = Math.max(minDy, -box.y)
-    const height = bandHeights.get(item.band)
+    const height = item.band === GROWABLE_BAND ? undefined : bandHeights.get(item.band)
     if (height !== undefined && box.y >= 0 && box.y <= height - 1) maxDy = Math.min(maxDy, height - 1 - box.y)
   }
   return [Math.max(dx, minDx), Math.min(Math.max(dy, minDy), Math.max(maxDy, minDy))]

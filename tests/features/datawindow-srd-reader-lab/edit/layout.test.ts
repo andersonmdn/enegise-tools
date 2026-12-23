@@ -59,7 +59,13 @@ describe('arranjo em unidades nativas', () => {
     expect(moved.get('a')).toMatchObject({ x: 15, y: 2 })
     expect(moved.get('c')).toMatchObject({ x: 55, y: 68 })
     expect(clampDelta(items, -50, -10, new Map([['detail', 120]]))).toEqual([-10, -4])
-    expect(clampDelta(items, 0, 500, new Map([['detail', 120]]))).toEqual([0, 49])
+    const header = items.map((item) => ({ ...item, band: 'header' }))
+    expect(clampDelta(header, 0, 500, new Map([['header', 120]]))).toEqual([0, 49])
+  })
+
+  it('a banda Detail não limita o movimento para baixo: ela cresce com o controle', () => {
+    expect(clampDelta(items, 0, 500, new Map([['detail', 120]]))).toEqual([0, 500])
+    expect(clampDelta(items, 0, -500, new Map([['detail', 120]]))).toEqual([0, -4])
   })
 
   it('redimensiona em conjunto pela mesma variação', () => {

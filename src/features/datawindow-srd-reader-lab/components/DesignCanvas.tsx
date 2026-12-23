@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { clampDelta, moveAll, placedOf, relocate, resizeAll, type Handle, type Placed } from '../edit/layout'
+import { bottomOf, detailFitMargin, detailHeightFor } from '../edit/band-fit'
+import { clampDelta, GROWABLE_BAND, moveAll, placedOf, relocate, resizeAll, type Handle, type Placed } from '../edit/layout'
 import { elementTitle } from '../model/labels'
 import type { Geometry, LabBand, LabDocument, LabElement } from '../model/types'
 import { findAttr, integerAttr } from '../model/values'
@@ -124,7 +125,25 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const pointerHandled = useRef(false)
   /** O último pointerdown caiu no interior vazio de um GroupBox e seguiu para o fundo. */
   const passThrough = useRef(false)
-  const heights = document.bands.map((item) => bandHeight(item, elementsById))
+  const fitMargin = detailFitMargin(scale)
+  /**
+   * Alturas das bandas com a prévia do gesto: o Detail cresce durante o arraste pela mesma regra
+   * que grava a altura ao soltar (`band-fit.ts`), e as bandas seguintes descem junto.
+   */
+  function heightsFor(moved: ReadonlyMap<string, Geometry> | null): number[] {
+    return document.bands.map((item) => {
+      const base = bandHeight(item, elementsById)
+      if (!moved || item.id !== GROWABLE_BAND) return base
+      const touched = item.elementIds.flatMap((id) => (moved.has(id) ? [bottomOf(moved.get(id)!)] : []))
+      const bottoms = item.elementIds.flatMap((id) => {
+        const geometry = moved.get(id) ?? elementsById.get(id)?.geometry
+        return geometry ? [bottomOf(geometry)] : []
+      })
+      // Altura não literal não é gravada: o desenho só acompanha o controle mais baixo.
+      return item.height === null ? Math.max(base, ...bottoms) : detailHeightFor(base, bottoms, touched, fitMargin)
+    })
+  }
+  const heights = heightsFor(preview)
   const total = heights.reduce((sum, height) => sum + height, 0)
   const bandHeights = new Map(document.bands.map((item, index) => [item.id, heights[index]]))
   // Só um controle na ordem do Tab; as setas movem a seleção (ver Workspace).
@@ -140,7 +159,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
   }, [primaryId])
 
   // Topo de cada banda na folha, em unidades do SRD; convertido só ao desenhar.
-  const tops = heights.map((_, index) => heights.slice(0, index).reduce((sum, height) => sum + height, 0))
+  const topsOf = (list: readonly number[]) => list.map((_, index) => list.slice(0, index).reduce((sum, height) => sum + height, 0))
+  const tops = topsOf(heights)
   const sx = (value: number) => toDisplayX(scale, value) * zoom
   const sy = (value: number) => toDisplayY(scale, value) * zoom
 
@@ -150,8 +170,10 @@ export function DesignCanvas(props: DesignCanvasProps) {
     return [event.clientX - (rect?.left ?? 0), event.clientY - (rect?.top ?? 0)]
   }
 
-  function bandAt(y: number): number {
-    return heights.findIndex((height, index) => y >= sy(tops[index]) && y < sy(tops[index] + height))
+  /** Banda sob `y`; `list` = alturas a usar (as da prévia, durante um gesto). */
+  function bandAt(y: number, list: readonly number[] = heights): number {
+    const starts = topsOf(list)
+    return list.findIndex((height, index) => y >= sy(starts[index]) && y < sy(starts[index] + height))
   }
 
   /** Acompanha o ponteiro até soltar; Esc cancela sem alterar nada. */
@@ -225,7 +247,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const source = new Set(current.base.map((item) => item.band))
     if (source.size !== 1) return null
     const sourceIndex = document.bands.findIndex((item) => item.id === current.base[0].band)
-    const index = bandAt(local(event)[1])
+    // Com o Detail crescendo junto com o arraste, o ponteiro continua nele em vez de cair na banda seguinte.
+    const index = bandAt(local(event)[1], heightsFor(transformAll(current, event)))
     if (sourceIndex < 0 || index < 0 || index === sourceIndex || index === current.startBand) return null
     return { id: document.bands[index].id, index, sourceIndex }
   }
@@ -237,7 +260,9 @@ export function DesignCanvas(props: DesignCanvasProps) {
     target: { index: number; sourceIndex: number },
   ) {
     const [dx, dy] = nativeDelta(current, event)
-    return relocate(current.base, dx, dy + tops[target.sourceIndex] - tops[target.index], heights[target.index])
+    // O Detail de destino não empurra o grupo para cima: cresce ao gravar (`band-fit.ts`).
+    const limit = document.bands[target.index].id === GROWABLE_BAND ? Infinity : heights[target.index]
+    return relocate(current.base, dx, dy + tops[target.sourceIndex] - tops[target.index], limit)
   }
 
   /** `onClickOnly`: chamado se o ponteiro for solto sem arrastar. */

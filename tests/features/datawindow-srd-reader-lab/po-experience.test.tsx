@@ -2,12 +2,12 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SrdReaderLabPage from '@/features/datawindow-srd-reader-lab'
-import { BETA_VERSION } from '@/features/datawindow-srd-reader-lab/components/beta'
+import { BETA_VERSION, RELEASE_NOTES } from '@/features/datawindow-srd-reader-lab/components/beta'
 import { decodeSrdBytes } from '@/features/datawindow-srd-reader-lab/read/decode'
 import { GROUPBOX_SRD, GROUPBOX_SRD_LINES, utf16 } from './fixtures'
 
 /**
- * Experiência PO (0.1.0-beta.2), cenários A a E do pedido, com o SRD fictício `GROUPBOX_SRD`
+ * Experiência PO (introduzida em 0.1.0-beta.2), cenários A a E do pedido, com o SRD fictício `GROUPBOX_SRD`
  * (`units=1`, zoom 1 no jsdom: coordenadas de tela = valores nativos; banda detail começa em y=30).
  */
 
@@ -373,7 +373,7 @@ describe('Cenário E: versão Beta', () => {
     expect(dialog.getByText(BETA_VERSION)).toBeInTheDocument()
     expect(dialog.getByText(/^([0-9a-f]{7}|não identificado)$/)).toBeInTheDocument()
     expect(dialog.getByText(/não é a versão publicada|GitHub Actions/)).toBeInTheDocument()
-    expect(dialog.getByRole('region', { name: 'Novidades desta versão' })).toHaveTextContent('Bandas e controles')
+    expect(dialog.getByRole('region', { name: 'Novidades desta versão' })).toHaveTextContent(RELEASE_NOTES!.sections[0].items[0])
     expect(dialog.getByRole('region', { name: 'Limitações conhecidas' })).toBeInTheDocument()
   })
 })
