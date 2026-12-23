@@ -74,7 +74,7 @@ async function setField(user: User, label: string, value: string) {
 
 describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
   it('lista os campos, insere uma Column para um campo sem objeto visual, edita, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
     await user.click(side().getByRole('tab', { name: 'Campos (4)' }))
     const fields = within(side().getByRole('region', { name: 'Campos da fonte de dados' }))
@@ -123,7 +123,7 @@ describe('Cenário A: Column ligada a um campo da fonte de dados', () => {
 
 describe('Cenário B: Compute', () => {
   it('cria com a expressão informada, edita posição e formato, exporta e preserva a expressão', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
 
     // Cancelar o diálogo não cria nada.
@@ -165,7 +165,7 @@ describe('Cenário B: Compute', () => {
 
 describe('Cenário C: controles adicionais pela paleta', () => {
   it('cria Button e Ellipse a partir de modelos do arquivo, edita, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
     // Sem modelo no arquivo, Line usa o modelo sintético (etapa 7).
     expect(layoutBar().getByRole('button', { name: 'Criar Line' })).not.toHaveAttribute('aria-disabled')
@@ -198,7 +198,7 @@ describe('Cenário C: controles adicionais pela paleta', () => {
 
 describe('Cenário D: dependências antes de excluir', () => {
   it('bloqueia o que quebraria referências, avisa o que não quebra e exclui só depois de confirmar', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(utf16(STRUCTURE_SRD, 'le'))
 
     // Compute citado por outro Compute: bloqueado, documento intacto.

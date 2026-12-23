@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -64,7 +64,11 @@ import { bandHeight, isMovable, type CreateKind, type CreateShape, type SelectMo
 import { DesignCanvas } from './DesignCanvas'
 import { DiagnosticNavigator } from './DiagnosticNavigator'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
-import { DocumentBar } from './DocumentBar'
+import { DocumentBar, type WorkspaceMode } from './DocumentBar'
+import { DocumentOverview, InspectorPanel } from './InspectorPanel'
+import { PresentationView } from './PresentationView'
+import { ImageExportDialog, PrintStage } from './VisualOutput'
+import { documentCoverage, VISUAL_LABEL } from '../model/coverage'
 import { EditorToolbar } from './EditorToolbar'
 import { ExportDialog } from './ExportDialog'
 import { BandMover } from './BandMover'
@@ -80,7 +84,7 @@ import { StructureTree } from './StructureTree'
 import { fitZoom, GUTTER, PAPER_MARGIN, stepZoom } from './zoom'
 
 type Loaded = Extract<LabLoad, { status: 'loaded' }>
-type Tab = 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
+type Tab = 'inspect' | 'document' | 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
 type PanelId = 'tree' | 'details'
 type LeftTab = 'tree' | 'fields'
 /**
@@ -156,6 +160,9 @@ interface WorkspaceProps {
   onClose: () => void
   /** Estado do documento, para a página pedir confirmação antes de descartar alterações. */
   onStatusChange: (status: DocumentStatus) => void
+  /** Visualizar (padrão do Beta, somente leitura) ou Editar (experimental). */
+  initialMode?: WorkspaceMode
+  onHelp: () => void
 }
 
 /**
@@ -167,7 +174,7 @@ interface WorkspaceProps {
  * nenhuma edição muda. A **referência** da seleção recebe as alças, o foco do teclado e serve de
  * base para alinhar e igualar dimensões.
  */
-export function Workspace({ result, onOpen, onClose, onStatusChange }: WorkspaceProps) {
+export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode = 'view', onHelp }: WorkspaceProps) {
   const editor = useEditor(result)
   const { document } = editor
   const elementsById = useMemo(() => indexElements(document), [document])
@@ -186,12 +193,17 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     [document],
   )
 
+  const [mode, setMode] = useState<WorkspaceMode>(initialMode)
+  const viewing = mode === 'view'
+  const [output, setOutput] = useState<'present' | 'image' | 'print' | null>(null)
+  const [coverageNoteOpen, setCoverageNoteOpen] = useState(true)
   const [rawSelection, setSelection] = useState<Selection>(EMPTY_SELECTION)
-  const [tab, setTab] = useState<Tab>('properties')
+  const [tab, setTab] = useState<Tab>(initialMode === 'view' ? 'inspect' : 'properties')
   const [focusedAttr, setFocusedAttr] = useState<number | null>(null)
   const [revealToken, setRevealToken] = useState(0)
   const [activeDiagnosticId, setActiveDiagnosticId] = useState<string | null>(null)
-  const [docked, setDocked] = useState<Record<PanelId, boolean>>({ tree: true, details: true })
+  // Na visualização, o desenho é o protagonista: a estrutura começa recolhida.
+  const [docked, setDocked] = useState<Record<PanelId, boolean>>({ tree: initialMode !== 'view', details: true })
   const [floating, setFloating] = useState<PanelId | null>(null)
   const [showGrid, setShowGrid] = useState(true)
   const [zoomChoice, setZoomChoice] = useState<number | 'fit'>('fit')
@@ -202,6 +214,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
   /** Campo de `table(...)` da ferramenta de inserção de Column. */
   const [toolField, setToolField] = useState<number | null>(null)
   const [leftTab, setLeftTab] = useState<LeftTab>('tree')
+  const shownLeftTab: LeftTab = viewing ? 'tree' : leftTab
   const [pending, setPending] = useState<PendingValue | null>(null)
   const [pendingError, setPendingError] = useState<string | null>(null)
   /** Controles criados nesta sessão a partir de modelo sintético (sem atributos herdados a revisar). */
@@ -294,13 +307,27 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     setFocusedAttr(null)
     setActiveDiagnosticId(diagnosticId)
     if (origin === 'outside') setRevealToken((token) => token + 1)
-    setTab((current) => (current === 'properties' || current === 'source' ? current : 'properties'))
+    const home: Tab = viewing ? 'inspect' : 'properties'
+    setTab((current) => (current === home || current === 'source' ? current : home))
+  }
+
+  function changeMode(next: WorkspaceMode) {
+    if (next === mode) return
+    setMode(next)
+    // A ferramenta de criação nunca passa de um modo para o outro.
+    setTool(null)
+    setToolField(null)
+    setTab(next === 'view' ? 'inspect' : 'properties')
+  }
+
+  function goToBand(id: string) {
+    viewportRef.current?.querySelector(`[data-band="${id.replace(/["\\]/g, '')}"]`)?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
   }
 
   function showDiagnostic(diagnostic: LabDiagnostic) {
     if (diagnostic.elementId === null || !elementsById.has(diagnostic.elementId)) return
     select(diagnostic.elementId, 'outside', 'replace', diagnostic.id)
-    setTab('properties')
+    setTab(viewing ? 'inspect' : 'properties')
   }
 
   function navigate(direction: 1 | -1) {
@@ -314,6 +341,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     if (canDock[panel]) setDocked((current) => ({ ...current, [panel]: !current[panel] }))
     else setFloating((current) => (current === panel ? null : panel))
   }
+
+  const closeOutput = useCallback(() => setOutput(null), [])
 
   function note(text: string, tone: StatusMessage['tone'] = 'success') {
     setMessage({ text, tone })
@@ -528,7 +557,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     if (pick.source === 'synthetic') setSyntheticKeys((current) => new Set([...current, key]))
     setSelection(single(key))
     setTab('properties')
-    const source = pick.source === 'document' ? `${elementTitle(pick.element)} (modelo do próprio arquivo)` : 'modelo sintético do laboratório'
+    const source = pick.source === 'document' ? `${elementTitle(pick.element)} (modelo do próprio arquivo)` : 'modelo sintético da ferramenta'
     if (kind === 'column') {
       note(
         repeated
@@ -618,6 +647,17 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
     const inTree = target.closest('nav[aria-label="Estrutura do DataWindow"]') !== null
     const command = (event.ctrlKey || event.metaKey) && !event.altKey
     const key = event.key.toLowerCase()
+
+    if (viewing) {
+      // Visualizar: só navegação; nada altera o documento.
+      const plain = !event.altKey && !event.ctrlKey && !event.metaKey
+      if (plain && inCanvas && (event.key === 'PageDown' || event.key === 'PageUp' || ARROWS[event.key])) {
+        event.preventDefault()
+        const step = ARROWS[event.key]
+        navigate(event.key === 'PageDown' || (step && step[0] + step[1] > 0) ? 1 : -1)
+      } else if (event.key === 'Escape') setSelection(EMPTY_SELECTION)
+      return
+    }
 
     if (command && key === 'z' && !event.shiftKey) {
       event.preventDefault()
@@ -733,13 +773,24 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         ? elementTitle(selectedElements[0])
         : `${selectedElements.length} selecionados · referência: ${selected ? elementTitle(selected) : '—'}`
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'properties', label: 'Propriedades' },
-    { id: 'changes', label: `Alterações (${editor.changes})` },
-    { id: 'source', label: 'Origem no SRD' },
-    { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length})` },
-    { id: 'file', label: 'Arquivo' },
-  ]
+  const tabs: { id: Tab; label: string }[] = viewing
+    ? [
+        { id: 'inspect', label: 'Propriedades' },
+        { id: 'document', label: 'Documento' },
+        { id: 'source', label: 'Origem no SRD (avançado)' },
+        { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length}, avançado)` },
+      ]
+    : [
+        { id: 'properties', label: 'Propriedades' },
+        { id: 'changes', label: `Alterações (${editor.changes})` },
+        { id: 'source', label: 'Origem no SRD' },
+        { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length})` },
+        { id: 'file', label: 'Arquivo' },
+      ]
+  const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id
+  const coverage = documentCoverage(document)
+  const limited = coverage.lines.filter((line) => line.entry.visual === 'partial' || line.entry.visual === 'none' || line.notDrawn > 0)
+  const paperProps = { document, elementsById, width, scale }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={endNudge} onPointerDown={endNudge}>
@@ -749,9 +800,18 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         canClose
         onOpen={onOpen}
         onClose={onClose}
+        onHelp={onHelp}
         onExport={() => setExporting(editor.exportFile())}
+        mode={mode}
+        onModeChange={changeMode}
+        onPresent={() => setOutput('present')}
+        onImage={() => setOutput('image')}
+        onPrint={() => setOutput('print')}
       />
       <EditorToolbar
+        readOnly={viewing}
+        bands={document.bands}
+        onGoToBand={goToBand}
         zoom={zoom}
         isFit={zoomChoice === 'fit'}
         showGrid={showGrid}
@@ -775,11 +835,13 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
           viewportRef.current?.querySelector(`[data-element-id="${selectedId}"]`)?.scrollIntoView?.({ block: 'center', inline: 'center' })
         }
       />
-      <LayoutToolbar
-        groups={[[selectAction], ...paletteGroups, manageActions, alignActions, distributeActions, equalizeActions]}
-        summary={summary}
-        onUnavailable={(action) => note(`${action.label} indisponível: ${action.unavailable}`, 'warning')}
-      />
+      {!viewing && (
+        <LayoutToolbar
+          groups={[[selectAction], ...paletteGroups, manageActions, alignActions, distributeActions, equalizeActions]}
+          summary={summary}
+          onUnavailable={(action) => note(`${action.label} indisponível: ${action.unavailable}`, 'warning')}
+        />
+      )}
 
       <div ref={workspaceRef} className="relative flex min-h-0 flex-1">
         {isOpen('tree') && (
@@ -790,23 +852,26 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                   { id: 'tree', label: 'Estrutura' },
                   { id: 'fields', label: `Campos (${fields.length})` },
                 ] as const
-              ).map((item) => (
+              )
+                // Visualizar: a aba Campos só serve para inserir no layout.
+                .filter((item) => !viewing || item.id === 'tree')
+                .map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   role="tab"
-                  aria-selected={leftTab === item.id}
+                  aria-selected={shownLeftTab === item.id}
                   onClick={() => setLeftTab(item.id)}
                   className={cn(
                     'focus-ring rounded px-2 py-1 text-xs font-medium transition-colors coarse:py-2.5',
-                    leftTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+                    shownLeftTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
                   )}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            {leftTab === 'tree' ? (
+            {shownLeftTab === 'tree' ? (
               <StructureTree
                 document={document}
                 elementsById={elementsById}
@@ -837,6 +902,23 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
               <ToolNote kind={tool} pick={toolPick} fieldName={toolFieldName} />
             </p>
           )}
+          {viewing && coverageNoteOpen && limited.length > 0 && (
+            <div role="note" data-testid="coverage-note" className="flex shrink-0 items-start gap-2 border-b bg-warning/10 px-3 py-1.5 text-sm text-ink">
+              <p className="min-w-0 flex-1">
+                Representação parcial neste documento:{' '}
+                {limited
+                  .map((line) => `${line.count} ${line.entry.label.toLowerCase()} (${line.notDrawn > 0 && line.entry.visual !== 'none' && line.entry.visual !== 'partial' ? 'sem posição' : VISUAL_LABEL[line.entry.visual].toLowerCase()})`)
+                  .join(', ')}
+                .{' '}
+                <button type="button" className="focus-ring rounded underline" onClick={() => setTab('document')}>
+                  Ver detalhes
+                </button>
+              </p>
+              <Button variant="ghost" size="icon" aria-label="Fechar aviso de representação parcial" className="size-6" onClick={() => setCoverageNoteOpen(false)}>
+                <X aria-hidden />
+              </Button>
+            </div>
+          )}
           {!tool && selected && selectedElements.length === 1 && <Absence element={selected} />}
           <div
             ref={viewportRef}
@@ -857,6 +939,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
               selectedIds={selectedIds}
               primaryId={selectedId}
               tool={tool}
+              readOnly={viewing}
+              variant={viewing ? 'view' : 'design'}
               onSelect={(id, mode) => select(id, 'canvas', mode)}
               onSelectArea={(ids, additive) => setSelection((current) => areaSelection(current, ids, additive))}
               onGeometries={(changes, label) => applyGeometries(changes, label)}
@@ -874,22 +958,33 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                   key={item.id}
                   type="button"
                   role="tab"
-                  aria-selected={tab === item.id}
+                  aria-selected={activeTab === item.id}
                   onClick={() => setTab(item.id)}
                   className={cn(
                     'focus-ring rounded px-2 py-1 text-xs font-medium transition-colors coarse:py-2.5',
-                    tab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
+                    activeTab === item.id ? 'bg-accent/15 text-ink' : 'text-ink-muted hover:bg-raised hover:text-ink',
                   )}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            <div role="tabpanel" aria-label={tabs.find((item) => item.id === tab)!.label} className="min-h-0 flex-1 overflow-auto">
-              {tab === 'properties' && selectedElements.length > 0 && selectedElements.every((element) => element.category === 'control') && (
+            <div role="tabpanel" aria-label={tabs.find((item) => item.id === activeTab)!.label} className="min-h-0 flex-1 overflow-auto">
+              {activeTab === 'inspect' && (
+                <InspectorPanel document={document} element={selected} bands={document.bands} fields={fields} scale={scale} count={selectedElements.length} />
+              )}
+              {activeTab === 'document' && (
+                <>
+                  <DocumentOverview document={document} scale={scale} />
+                  <div className="border-t">
+                    <FileSummary result={result} />
+                  </div>
+                </>
+              )}
+              {activeTab === 'properties' && selectedElements.length > 0 && selectedElements.every((element) => element.category === 'control') && (
                 <BandMover bands={bandOptions} current={currentBand} problem={bandProblem} count={selectedElements.length} onMove={moveSelectionToBand} />
               )}
-              {tab === 'properties' &&
+              {activeTab === 'properties' &&
                 (selectedElements.length > 1 ? (
                   <BatchPropertiesPanel elements={selectedElements} onApply={applyBatch} onSelectOne={(id) => select(id, 'outside')} />
                 ) : (
@@ -926,13 +1021,13 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                     />
                   </>
                 ))}
-              {tab === 'changes' && (
+              {activeTab === 'changes' && (
                 <ChangesPanel report={editor.report} elementsById={elementsById} onSelect={(id) => select(id, 'outside')} onRestore={editor.restore} />
               )}
-              {tab === 'source' && (
+              {activeTab === 'source' && (
                 <SourcePanel source={document.source} element={selected} focusedAttr={focusedAttr} onFocusAttr={setFocusedAttr} />
               )}
-              {tab === 'diagnostics' && (
+              {activeTab === 'diagnostics' && (
                 <DiagnosticsPanel
                   diagnostics={document.diagnostics}
                   elementsById={elementsById}
@@ -940,7 +1035,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
                   onShow={showDiagnostic}
                 />
               )}
-              {tab === 'file' && <FileSummary result={result} />}
+              {activeTab === 'file' && <FileSummary result={result} />}
             </div>
           </Panel>
         )}
@@ -962,6 +1057,11 @@ export function Workspace({ result, onOpen, onClose, onStatusChange }: Workspace
         onConfirm={() => confirmRemove && removeSelection(confirmRemove.ids)}
         onCancel={() => setConfirmRemove(null)}
       />
+      <Dialog open={output === 'image'} onOpenChange={(open) => !open && setOutput(null)}>
+        {output === 'image' && <ImageExportDialog {...paperProps} fileName={result.file.name} currentZoom={zoom} onClose={() => setOutput(null)} />}
+      </Dialog>
+      {output === 'print' && <PrintStage {...paperProps} onDone={closeOutput} />}
+      {output === 'present' && <PresentationView {...paperProps} onClose={closeOutput} />}
       <ExpressionDialog
         open={pending !== null}
         request={pending?.request}
@@ -979,7 +1079,7 @@ function ToolNote({ kind, pick, fieldName }: { kind: CreateKind; pick: Extract<T
   const source =
     pick.source === 'document'
       ? `${elementTitle(pick.element)} (modelo do próprio arquivo)`
-      : `o modelo sintético do laboratório (o arquivo não tem modelo utilizável: ${pick.fallback})`
+      : `o modelo sintético da ferramenta (o arquivo não tem modelo utilizável: ${pick.fallback})`
   if (kind === 'column') {
     return <>Inserir Column {fieldName}: clique ou arraste numa banda. Copia os atributos de {source}, com o id do campo e nome próprio. Esc cancela.</>
   }

@@ -29,9 +29,9 @@ function FailureBody({ result }: { result: Failure }) {
     case 'encoding-error':
       return (
         <>
-          <p className="mt-2">O conteúdo foi recusado antes do parser: {result.reason}</p>
+          <p className="mt-2">O arquivo não está numa codificação de texto reconhecida: {result.reason}</p>
           <p className="mt-2 text-ink-muted">
-            O laboratório aceita UTF-8 (com ou sem BOM) e UTF-16 LE ou BE com BOM. Não há conversão automática: uma
+            A ferramenta aceita UTF-8 (com ou sem BOM) e UTF-16 LE ou BE com BOM. Não há conversão automática: uma
             codificação não identificada com segurança não é presumida.
           </p>
         </>
@@ -43,6 +43,12 @@ function FailureBody({ result }: { result: Failure }) {
       return (
         <>
           <p className="mt-2">O arquivo não pôde ser interpretado pela implementação atual do parser.</p>
+          <p className="mt-2 text-ink-muted">
+            Confira se o arquivo foi exportado pelo PowerBuilder (Export Syntax ou biblioteca) e não foi alterado à mão. Alguns
+            estilos de DataWindow ainda não são lidos; nesse caso, nada é mostrado para evitar um desenho incompleto.
+          </p>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm text-ink-muted">Detalhes técnicos</summary>
           {error.line !== null && error.column !== null && (
             <p className="mt-2">
               Posição: <strong>linha {COUNT.format(error.line)}, coluna {COUNT.format(error.column)}</strong>
@@ -59,6 +65,7 @@ function FailureBody({ result }: { result: Failure }) {
             Nenhuma visualização parcial é mostrada: o parser não devolve árvore incompleta. A coluna conta caracteres a
             partir de 1 e pode diferir da de um editor de texto em linhas com tabulação.
           </p>
+          </details>
         </>
       )
     }

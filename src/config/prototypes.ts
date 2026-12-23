@@ -18,13 +18,16 @@ export const SRD_LOCAL_VALIDATOR = {
 }
 
 /**
- * Laboratório experimental de leitura e edição de arquivos SRD, acessível só pelo endereço. O arquivo é
- * lido e interpretado na memória da aba; a página em si é publicada no GitHub Pages.
+ * Endereço antigo do Laboratório de SRD. Desde o Beta (2026-12-23) a página é a ferramenta
+ * DataWindow Editor (Beta), em `DATAWINDOW_BETA_PATH`; este endereço só redireciona para ela.
  */
 export const SRD_READER_LAB = {
   name: 'Editor de SRD (laboratório)',
   path: '/prototypes/srd-reader-lab',
 }
+
+/** Rota da ferramenta DataWindow Editor (Beta) em `TOOLS` (`/tools/<id>`). */
+export const DATAWINDOW_BETA_PATH = '/tools/datawindow-beta'
 
 /**
  * Kit de validação da etapa 7 do laboratório: só links para SRDs sintéticos publicados em

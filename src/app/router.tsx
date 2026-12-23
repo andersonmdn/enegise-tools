@@ -1,7 +1,7 @@
 import { lazy } from 'react'
-import { HashRouter, Routes, Route } from 'react-router-dom'
+import { HashRouter, Navigate, Routes, Route } from 'react-router-dom'
 import { MainLayout } from '@/components/layout/MainLayout'
-import { DATAWINDOW_EDITOR_PROTOTYPE, SRD_LOCAL_VALIDATOR, SRD_READER_LAB, SRD_VALIDATION_KIT } from '@/config/prototypes'
+import { DATAWINDOW_BETA_PATH, DATAWINDOW_EDITOR_PROTOTYPE, SRD_LOCAL_VALIDATOR, SRD_READER_LAB, SRD_VALIDATION_KIT } from '@/config/prototypes'
 import { AVAILABLE_TOOLS } from '@/config/tools'
 import HomePage from '@/features/home'
 import NotFoundPage from '@/features/not-found'
@@ -9,7 +9,6 @@ import { TOOL_PAGES } from './tool-pages'
 
 const DataWindowEditorPrototype = lazy(() => import('@/features/datawindow-editor-prototype'))
 const SrdLocalValidator = lazy(() => import('@/features/srd-local-validator'))
-const SrdReaderLab = lazy(() => import('@/features/datawindow-srd-reader-lab'))
 const SrdValidationKit = lazy(() => import('@/features/srd-validation-kit'))
 
 export function AppRouter() {
@@ -24,7 +23,8 @@ export function AppRouter() {
           })}
           <Route path={DATAWINDOW_EDITOR_PROTOTYPE.path} element={<DataWindowEditorPrototype />} />
           <Route path={SRD_LOCAL_VALIDATOR.path} element={<SrdLocalValidator />} />
-          <Route path={SRD_READER_LAB.path} element={<SrdReaderLab />} />
+          {/* Endereço antigo do laboratório, mantido por compatibilidade: leva ao Beta. */}
+          <Route path={SRD_READER_LAB.path} element={<Navigate to={DATAWINDOW_BETA_PATH} replace />} />
           <Route path={SRD_VALIDATION_KIT.path} element={<SrdValidationKit />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

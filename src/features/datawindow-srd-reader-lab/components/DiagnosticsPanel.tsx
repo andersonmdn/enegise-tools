@@ -20,7 +20,7 @@ const EXPLANATIONS: Record<DiagnosticCategory, string> = {
   syntax: 'O parser recusou o texto.',
   'parser-limit': 'Forma conhecida que a gramática atual ainda não aceita.',
   'visual-limit': 'O parser leu, mas a visualização não desenha ou desenha só em parte.',
-  'lab-limit': 'Observações sobre o que o laboratório ainda não interpreta.',
+  'lab-limit': 'Observações sobre o que a ferramenta ainda não interpreta.',
 }
 
 const COUNT = new Intl.NumberFormat('pt-BR')

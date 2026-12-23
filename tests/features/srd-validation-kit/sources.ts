@@ -6,6 +6,10 @@
  * Regras: DataWindow External (sem banco e sem SQL), `units=0` (unidades do PowerBuilder), nomes
  * e valores genéricos escritos aqui, atributos só com os nomes já usados pelo laboratório e
  * observados em exportações reais, sem `~t` e sem `$$HEX$$`. Nada vem de documento real.
+ *
+ * Exceção do pacote de calibração do Beta (`val08_01_cores_fontes.srd`, 2026-12-23): tem uma única
+ * cor por expressão (`~t`), de propósito, para observar no PowerBuilder o valor padrão no Painter
+ * e o resultado na Preview. A expressão é constante e não cita campos.
  */
 
 const FONT = 'font.face="Arial" font.height="-10" font.weight="400" font.family="2" font.pitch="2" font.charset="0"'
@@ -37,6 +41,79 @@ function label(band: string, text: string, x: number, y: number, width: number, 
 export interface KitSource {
   readonly file: string
   readonly lines: readonly string[]
+}
+
+/** Texto com borda de caixa, para observar fonte, alinhamento e corte do texto. */
+function cell(band: string, text: string, x: number, y: number, width: number, name: string, extra: string): string {
+  return `text(band=${band} alignment="0" text="${text}" border="2" color="0" x="${x}" y="${y}" height="64" width="${width}" html.valueishtml="0" name=${name} visible="1" ${extra} )`
+}
+
+/** Amostra de cor: retângulo preenchido e, ao lado, o número da cor como texto. */
+function swatch(row: number, column: number, color: number, name: string): string[] {
+  const x = 37 + column * 640
+  const y = 20 + row * 100
+  return [
+    `rectangle(band=detail x="${x}" y="${y}" height="76" width="160" name=r_${name} visible="1" brush.hatch="6" brush.color="${color}" pen.style="0" pen.width="5" pen.color="0" background.mode="1" background.color="16777215" )`,
+    `text(band=detail alignment="0" text="${color}" border="0" color="0" x="${x + 180}" y="${y + 6}" height="64" width="420" html.valueishtml="0" name=t_${name} visible="1" ${FONT} ${BACK} )`,
+  ]
+}
+
+const ARIAL = (height: number, weight = 400, flags = '') =>
+  `font.face="Arial" font.height="${height}" font.weight="${weight}" font.family="2" font.pitch="2" font.charset="0" ${flags}background.mode="1" background.color="16777215"`
+
+/**
+ * Pacote de calibração do Beta: cores RGB conhecidas e intermediárias, cores do sistema,
+ * transparência e modos de fundo, uma cor por expressão, fontes, alinhamentos, bordas e cores
+ * de banda. Abrir no PowerBuilder 2022 R3 e anotar a cor e o desenho observados (V-04).
+ */
+export const CALIBRATION_SOURCE: KitSource = {
+  file: 'val08_01_cores_fontes.srd',
+  lines: [
+    ...header('d_val08_01_cores_fontes', 'Pacote de calibracao do Beta: cores e fontes (sintetico)'),
+    'header(height=180 color="15780518" )',
+    'summary(height=500 color="1073741824" )',
+    'footer(height=100 color="536870912" )',
+    'detail(height=1000 color="536870912" )',
+    ...table([['long', 'codigo']]),
+    `text(band=header alignment="0" text="Calibracao de cores e fontes" border="0" color="0" x="37" y="20" height="80" width="1500" html.valueishtml="0" name=t_titulo visible="1" ${ARIAL(-14, 700)} )`,
+    ...swatch(0, 0, 255, 'vermelho'),
+    ...swatch(0, 1, 65280, 'verde'),
+    ...swatch(0, 2, 16711680, 'azul'),
+    ...swatch(1, 0, 16776960, 'ciano'),
+    ...swatch(1, 1, 12632256, 'cinza_claro'),
+    ...swatch(1, 2, 8421504, 'cinza'),
+    ...swatch(2, 0, 33023, 'laranja'),
+    ...swatch(2, 1, 8388736, 'roxo'),
+    ...swatch(2, 2, 15780518, 'azul_claro'),
+    ...swatch(3, 0, 1073741824, 'sis_fundo_janela'),
+    ...swatch(3, 1, 67108864, 'sis_face_botao'),
+    ...swatch(3, 2, 33554432, 'sis_texto_janela'),
+    ...swatch(4, 0, 268435456, 'sis_area_trabalho'),
+    ...swatch(4, 1, 134217728, 'sis_rolagem'),
+    ...swatch(4, 2, 276856960, 'sis_area_trabalho_bytes'),
+    'rectangle(band=detail x="37" y="540" height="400" width="1900" name=r_fundo_vermelho visible="1" brush.hatch="6" brush.color="255" pen.style="5" pen.width="5" pen.color="0" background.mode="1" background.color="16777215" )',
+    `text(band=detail alignment="0" text="modo 1 cor 65535" border="0" color="0" x="80" y="570" height="64" width="800" html.valueishtml="0" name=t_modo1 visible="1" font.face="Arial" font.height="-10" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="1" background.color="65535" )`,
+    `text(band=detail alignment="0" text="modo 2 cor 65535" border="0" color="0" x="980" y="570" height="64" width="800" html.valueishtml="0" name=t_modo2 visible="1" font.face="Arial" font.height="-10" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="2" background.color="65535" )`,
+    `text(band=detail alignment="0" text="modo 0 cor 65535" border="0" color="0" x="80" y="680" height="64" width="800" html.valueishtml="0" name=t_modo0 visible="1" font.face="Arial" font.height="-10" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="0" background.color="65535" )`,
+    `text(band=detail alignment="0" text="modo 2 transparente" border="0" color="0" x="980" y="680" height="64" width="800" html.valueishtml="0" name=t_transparente visible="1" font.face="Arial" font.height="-10" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="2" background.color="553648127" )`,
+    `text(band=detail alignment="0" text="cor por expressao" border="0" color="255~tif( 1 = 1, 16711680, 255 )" x="80" y="790" height="64" width="800" html.valueishtml="0" name=t_expressao visible="1" ${FONT} background.mode="2" background.color="16777215" )`,
+    `text(band=detail alignment="0" text="texto em cor de sistema" border="0" color="33554432" x="980" y="790" height="64" width="800" html.valueishtml="0" name=t_texto_sistema visible="1" ${FONT} background.mode="2" background.color="67108864" )`,
+    cell('summary', 'Arial 10 normal', 37, 20, 900, 't_arial10', ARIAL(-10)),
+    cell('summary', 'Arial 10 negrito', 980, 20, 900, 't_arial10b', ARIAL(-10, 700)),
+    cell('summary', 'Arial 8 italico', 37, 110, 900, 't_arial8i', ARIAL(-8, 400, 'font.italic="1" ')),
+    cell('summary', 'Arial 12 sublinhado', 980, 110, 900, 't_arial12u', ARIAL(-12, 400, 'font.underline="1" ')),
+    cell('summary', 'Tahoma 8', 37, 200, 900, 't_tahoma8', 'font.face="Tahoma" font.height="-8" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="1" background.color="16777215"'),
+    cell('summary', 'MS Sans Serif 8', 980, 200, 900, 't_mssans8', 'font.face="MS Sans Serif" font.height="-8" font.weight="400" font.family="2" font.pitch="2" font.charset="0" background.mode="1" background.color="16777215"'),
+    cell('summary', 'Times New Roman 12', 37, 290, 900, 't_times12', 'font.face="Times New Roman" font.height="-12" font.weight="400" font.family="1" font.pitch="2" font.charset="0" background.mode="1" background.color="16777215"'),
+    cell('summary', 'Courier New 10 tachado', 980, 290, 900, 't_courier10', 'font.face="Courier New" font.height="-10" font.weight="400" font.family="3" font.pitch="1" font.charset="0" font.strikethrough="1" background.mode="1" background.color="16777215"'),
+    `text(band=summary alignment="1" text="direita" border="2" color="0" x="37" y="380" height="64" width="440" html.valueishtml="0" name=t_direita visible="1" ${ARIAL(-10)} )`,
+    `text(band=summary alignment="2" text="centro" border="5" color="0" x="520" y="380" height="64" width="440" html.valueishtml="0" name=t_centro visible="1" ${ARIAL(-10)} )`,
+    `text(band=summary alignment="0" text="sombra" border="1" color="0" x="1000" y="380" height="64" width="440" html.valueishtml="0" name=t_sombra visible="1" ${ARIAL(-10)} )`,
+    `text(band=summary alignment="0" text="3D elevado" border="6" color="0" x="1480" y="380" height="64" width="440" html.valueishtml="0" name=t_elevado visible="1" ${ARIAL(-10)} )`,
+    `text(band=footer alignment="0" text="Rodape sobre banda transparente" border="4" color="8421504" x="37" y="16" height="64" width="1200" html.valueishtml="0" name=t_rodape visible="1" ${ARIAL(-10)} )`,
+    'htmltable(border="1" )',
+    '',
+  ],
 }
 
 export const KIT_SOURCES: readonly KitSource[] = [
@@ -149,6 +226,7 @@ export const KIT_SOURCES: readonly KitSource[] = [
       '',
     ],
   },
+  CALIBRATION_SOURCE,
 ]
 
 /** Texto do SRD, com CRLF, como gravado no arquivo público (antes do BOM e da codificação). */

@@ -91,7 +91,7 @@ export function PropertiesPanel({
         {isNew && (
           <p className="mt-1 text-xs text-success">
             {synthetic
-              ? 'Acrescentado nesta sessão a partir do modelo sintético do laboratório: atributos mínimos com valores neutros, identidade e nome próprios.'
+              ? 'Acrescentado nesta sessão a partir do modelo sintético da ferramenta: atributos mínimos com valores neutros, identidade e nome próprios.'
               : 'Acrescentado nesta sessão: identidade e nome próprios, atributos copiados do modelo.'}
           </p>
         )}
@@ -294,7 +294,7 @@ function ImageSource({ element }: { element: LabElement }) {
   else {
     const absolute = /^[A-Za-z]:[\\/]|^[\\/]{2}/.test(file.value)
     const extension = /\.([A-Za-z0-9]{2,4})$/.exec(file.value)?.[1]?.toLowerCase()
-    origin = `Referência a arquivo externo${absolute ? ' (caminho absoluto)' : ' (caminho relativo ao aplicativo)'}${extension ? `, formato .${extension}` : ''}. O laboratório não abre o arquivo: o desenho mostra um marcador.`
+    origin = `Referência a arquivo externo${absolute ? ' (caminho absoluto)' : ' (caminho relativo ao aplicativo)'}${extension ? `, formato .${extension}` : ''}. A ferramenta não abre o arquivo: o desenho mostra um marcador.`
   }
   return (
     <section aria-label="Origem da imagem" className="text-sm">
@@ -351,7 +351,7 @@ function representation(element: LabElement): string {
       ? `Só a área ocupada, tracejada: ${element.notDrawnReason}`
       : `Não desenhado: ${element.notDrawnReason}`
   }
-  if (element.category === 'other') return 'Preservado pelo parser e não interpretado pelo laboratório'
+  if (element.category === 'other') return 'Preservado pelo parser e não interpretado pela ferramenta'
   return 'Instrução sem representação gráfica própria'
 }
 
@@ -415,7 +415,7 @@ function AttributesTable({
     <div>
       <h4 className="mb-1 font-medium text-ink">Atributos ({COUNT.format(attrs.length)})</h4>
       <p className="mb-1 text-xs text-ink-faint">
-        Na ordem do arquivo. O laboratório não tem catálogo de propriedades do PowerBuilder: um atributo que ele não usa
+        Na ordem do arquivo. A ferramenta não tem catálogo de propriedades do PowerBuilder: um atributo que ela não usa
         aparece como &ldquo;não usado na visualização&rdquo;, sem afirmar que seja desconhecido.
       </p>
       {attrs.length === 0 ? (

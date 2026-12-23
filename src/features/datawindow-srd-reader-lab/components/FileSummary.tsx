@@ -79,7 +79,7 @@ export function FileSummary({ result }: { result: LabLoad }) {
       )}
 
       <p className="text-xs text-ink-faint">
-        Decodificação experimental do laboratório: o BOM define a codificação e é retirado antes do parser; sem BOM,
+        Decodificação experimental da ferramenta: o BOM define a codificação e é retirado antes do parser; sem BOM,
         só UTF-8. Nada é convertido nem salvo. Não é a atividade F1-06 do plano.
       </p>
     </div>

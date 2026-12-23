@@ -18,6 +18,7 @@ import {
   ClipboardCheck,
   CheckCircle,
   FolderOpen,
+  PanelsTopLeft,
 } from 'lucide-react'
 
 export type ToolStatus = 'available' | 'in-development'
@@ -35,6 +36,16 @@ export interface Tool {
 }
 
 export const TOOLS: Tool[] = [
+  {
+    id: 'datawindow-beta',
+    name: 'DataWindow Editor (Beta)',
+    description: 'Abra um .srd do PowerBuilder e veja o DataWindow: bandas, textos, campos, cores e fontes, com apresentação, imagem PNG e impressão. Processamento local.',
+    category: 'development',
+    icon: PanelsTopLeft,
+    path: '/tools/datawindow-beta',
+    status: 'available',
+    keywords: ['datawindow', 'powerbuilder', 'srd', 'painter', 'visualizar', 'protótipo', 'po'],
+  },
   {
     id: 'ado-markdown',
     name: 'Conversor ADO ↔ Markdown',

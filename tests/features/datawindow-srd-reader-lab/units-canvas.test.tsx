@@ -45,7 +45,7 @@ afterEach(() => {
 })
 
 async function open(text: string) {
-  render(<SrdReaderLabPage />)
+  render(<SrdReaderLabPage initialMode="edit" />)
   const user = userEvent.setup()
   await user.upload(screen.getByLabelText('Arquivo SRD'), new File([utf8(text)], 'd_unidades_ficticio.srd'))
   await screen.findByRole('navigation', { name: 'Estrutura do DataWindow' })
@@ -86,8 +86,14 @@ describe('Desenho com units=0 (PowerBuilder units)', () => {
     await open(PBU_SRD)
     const line = document.querySelector('[data-band="detail"] line')!
     expect(px(line.getAttribute('stroke-width')!)).toBeCloseTo(7) // 32 PBU
+    // A linha é desenhada na própria caixa (ordem do arquivo): coordenadas relativas à caixa.
     expect(line.getAttribute('x2')).toBe('700') // 3200 PBU
-    expect(line.getAttribute('y1')).toBe('24') // 96 PBU
+    // Posição na folha: topo do contêiner (que começa antes, pela folga da área de clique) +
+    // deslocamento do desenho + coordenada da linha = 96 PBU = 24 px.
+    const container = line.closest<HTMLElement>('[data-element-id]')!
+    const svg = line.closest('svg')!
+    expect(px(container.style.top) + px(svg.style.top) + Number(line.getAttribute('y1'))).toBeCloseTo(24)
+    expect(px(container.style.left) + px(svg.style.left) + Number(line.getAttribute('x1'))).toBeCloseTo(0)
   })
 
   it('o painel mostra e grava o valor nativo, com a unidade', async () => {

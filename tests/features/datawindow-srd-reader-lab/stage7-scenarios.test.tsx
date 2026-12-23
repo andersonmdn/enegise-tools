@@ -81,7 +81,7 @@ const lineOf = (text: string, name: string) => text.split('\r\n').find((line) =>
 
 describe('Cenário A: Columns repetidas', () => {
   it('mostra as instâncias por campo, insere e duplica objetos do mesmo campo, edita cada um, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(REPEAT_SRD)
     await user.click(side().getByRole('tab', { name: 'Campos (3)' }))
     const fields = () => within(side().getByRole('region', { name: 'Campos da fonte de dados' }))
@@ -119,17 +119,17 @@ describe('Cenário A: Columns repetidas', () => {
 
 describe('Cenário B: Compute sem modelo no arquivo', () => {
   it('cria pelo modelo sintético com a expressão, edita, duplica, exporta e preserva a expressão', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(EMPTY_LAYOUT_SRD)
     await user.click(layoutBar().getByRole('button', { name: 'Criar Compute' }))
-    expect(screen.getByRole('note')).toHaveTextContent(/modelo sintético do laboratório/)
+    expect(screen.getByRole('note')).toHaveTextContent(/modelo sintético da ferramenta/)
     clickPaper(20, 60)
     const dialog = within(await screen.findByRole('dialog', { name: 'Novo Compute' }))
     await user.type(dialog.getByRole('textbox', { name: 'Expressão' }), 'campo_unico * 3')
     await user.click(dialog.getByRole('button', { name: 'Criar Compute' }))
 
     expect(control('Compute compute_1').style).toMatchObject({ left: '20px', top: '20px', width: '80px' })
-    expect(details().getByText(/modelo sintético do laboratório/)).toBeInTheDocument()
+    expect(details().getByText(/modelo sintético da ferramenta/)).toBeInTheDocument()
     expect(details().queryByText(/Herdados do modelo/)).not.toBeInTheDocument()
     expect(within(details().getByRole('region', { name: 'O que este elemento cita' })).getByText(/campo campo_unico/)).toBeInTheDocument()
     await setField(user, 'Formato', '#,##0')
@@ -144,7 +144,7 @@ describe('Cenário B: Compute sem modelo no arquivo', () => {
 
 describe('Cenário C: formas geométricas', () => {
   it('cria Rectangle e RoundRectangle sintéticos, edita preenchimento e traço, redimensiona, move, exporta e reimporta', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(EMPTY_LAYOUT_SRD)
     await user.click(layoutBar().getByRole('button', { name: 'Criar Rectangle' }))
     clickPaper(10, 50)
@@ -174,7 +174,7 @@ describe('Cenário C: formas geométricas', () => {
   })
 
   it('desenha as formas lidas com cor, estilo e raio aproximados', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     await open(REPEAT_SRD)
     expect(paper().querySelector('[data-shape-line]')!.getAttribute('stroke')).toBe('#ff0000')
     expect(paper().querySelector('[data-shape-line]')!.getAttribute('stroke-dasharray')).toBe('12 6')
@@ -186,7 +186,7 @@ describe('Cenário C: formas geométricas', () => {
 
 describe('Cenário D: Bitmap', () => {
   it('identifica a origem, move e redimensiona preservando o filename; $$HEX$$ fica somente leitura', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(REPEAT_SRD)
     await user.click(control('Imagem p_externa'))
     const origin = within(details().getByRole('region', { name: 'Origem da imagem' }))
@@ -208,7 +208,7 @@ describe('Cenário D: Bitmap', () => {
 
   it('Bitmap sem modelo no arquivo pede o arquivo da imagem e nunca o carrega', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(EMPTY_LAYOUT_SRD)
     await user.click(layoutBar().getByRole('button', { name: 'Criar Bitmap' }))
     clickPaper(30, 60)
@@ -225,7 +225,7 @@ describe('Cenário D: Bitmap', () => {
 
 describe('Cenário E: mudar de banda', () => {
   it('pelo painel e por arraste; árvore e desenho acompanham; Undo e Redo; exporta e reimporta', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(REPEAT_SRD)
     await user.click(control('Texto t_titulo'))
     const band = () => details().getByRole('combobox', { name: 'Banda' })
@@ -262,7 +262,7 @@ describe('Cenário E: mudar de banda', () => {
 
 describe('Cenário F: criação sem modelo', () => {
   it('Text, Line, Ellipse e GroupBox pelo modelo sintético num documento sem controles', async () => {
-    render(<SrdReaderLabPage />)
+    render(<SrdReaderLabPage initialMode="edit" />)
     const user = await open(EMPTY_LAYOUT_SRD)
     for (const [label, x] of [['Text', 10], ['Line', 10], ['Ellipse', 150], ['GroupBox', 200]] as const) {
       await user.click(layoutBar().getByRole('button', { name: `Criar ${label}` }))

@@ -23,7 +23,7 @@ describe('App shell', () => {
   it('links available tools and lists planned ones without links', async () => {
     render(<App />)
     const nav = screen.getByRole('navigation')
-    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Início', 'Conversor ADO ↔ Markdown'])
+    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Início', 'Conversor ADO ↔ Markdown', 'DataWindow Editor (Beta)'])
 
     await userEvent.click(within(nav).getByRole('button', { name: /planejadas/i }))
     expect(within(nav).getAllByRole('listitem')).toHaveLength(PLANNED_TOOLS.length)
@@ -64,15 +64,11 @@ describe('App shell', () => {
     expect(within(screen.getByRole('dialog')).queryByRole('option', { name: /SRD/ })).toBeNull()
   })
 
-  it('opens the SRD reader lab only by its address, outside the menu and the search', async () => {
+  it('opens the DataWindow Editor Beta from the menu, and the old lab address redirects to it', async () => {
     window.location.hash = '#/prototypes/srd-reader-lab'
     render(<App />)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Editor de SRD' })).toBeInTheDocument()
-    expect(screen.getByText('Editor de SRD (laboratório)')).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation')).queryByText(/SRD/)).toBeNull()
-
-    await userEvent.keyboard('{Control>}k{/Control}')
-    await userEvent.type(screen.getByRole('combobox'), 'SRD')
-    expect(within(screen.getByRole('dialog')).queryByRole('option', { name: /SRD/ })).toBeNull()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Veja um DataWindow sem abrir o PowerBuilder' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/tools/datawindow-beta')
+    expect(within(screen.getByRole('navigation')).getByRole('link', { name: /DataWindow Editor \(Beta\)/ })).toHaveAttribute('aria-current', 'page')
   })
 })

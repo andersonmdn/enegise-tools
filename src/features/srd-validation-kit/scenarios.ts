@@ -1,5 +1,5 @@
 /**
- * Cenários do kit de validação da etapa 7 do Laboratório de SRD. Os arquivos ficam em
+ * Cenários do kit de validação do Laboratório de SRD (etapa 7) e do pacote de calibração do Beta. Os arquivos ficam em
  * `public/validation/datawindow/` e são inteiramente sintéticos (DataWindow External, sem banco
  * e sem SQL). O texto de cada SRD e a conferência no laboratório estão em
  * `tests/features/srd-validation-kit/`.
@@ -86,6 +86,18 @@ export const KIT_SCENARIOS: readonly KitScenario[] = [
     expected: 'Importa sem erro; todos os objetos presentes, com as alterações.',
     observe: 'Lista de colunas igual (codigo, situacao, quantidade) e nenhum objeto perdido.',
     extras: [{ file: BITMAP_FILE, label: 'Imagem de teste (mesma do cenário 04)' }],
+  },
+  {
+    number: '08',
+    title: 'Calibração de cores e fontes (Beta)',
+    file: 'val08_01_cores_fontes.srd',
+    objective:
+      'Cores RGB conhecidas e intermediárias, cores do sistema (inclusive com bytes baixos), transparência e modos de fundo 0, 1 e 2, uma cor por expressão, fontes, alinhamentos, bordas e cores de banda. Serve à V-04: confirma ou corrige as regras de cor e fonte do Beta.',
+    labAction: 'Nenhuma: abrir no DataWindow Editor (Beta), modo Visualizar, e comparar lado a lado com o Painter e a Preview.',
+    exportName: 'não se aplica',
+    expected: 'Importa sem erro no PowerBuilder 2022 R3. Anotar, por amostra, a cor exibida no Painter e na Preview.',
+    observe:
+      'Cor de cada retângulo (em especial os de cor do sistema), se o texto de modo 1 fica transparente e o de modo 2 opaco, a cor do texto por expressão no Painter e na Preview, as fontes substituídas e a posição vertical do texto nas caixas.',
   },
 ]
 
