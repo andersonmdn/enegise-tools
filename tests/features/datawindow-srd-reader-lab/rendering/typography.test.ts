@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LabElement } from '@/features/datawindow-srd-reader-lab/model/types'
 import { readAttr } from '@/features/datawindow-srd-reader-lab/model/values'
-import { borderCss, borderKind, fontFace, horizontalAlign, isFontAvailable, textLook } from '@/features/datawindow-srd-reader-lab/rendering/typography'
+import { borderCss, borderKind, fontFace, horizontalAlign, isFontAvailable, outsideFrame, reliefShadow, textLook } from '@/features/datawindow-srd-reader-lab/rendering/typography'
 import { unitScale } from '@/features/datawindow-srd-reader-lab/rendering/units'
 
 function element(attrs: Record<string, string>): LabElement {
@@ -90,5 +90,17 @@ describe('alinhamento, estilo, rotação e borda (valores documentados)', () => 
     expect(borderCss('box', '#000000')).toEqual({ boxShadow: 'inset 0 0 0 1px #000000' })
     expect(borderCss('underline', '#000000')).toEqual({ borderBottom: '1px solid #000000' })
     expect(borderCss('none', '#000000')).toEqual({})
+  })
+
+  it('relevo 3D clássico em duas camadas, com as cores medidas no Painter', () => {
+    expect(reliefShadow('lowered')).toBe('inset 1px 1px 0 0 #a0a0a0, inset -1px -1px 0 0 #ffffff, inset 2px 2px 0 0 #696969, inset -2px -2px 0 0 #e3e3e3')
+    expect(reliefShadow('raised')).toBe('inset 1px 1px 0 0 #ffffff, inset -1px -1px 0 0 #696969, inset 2px 2px 0 0 #e3e3e3, inset -2px -2px 0 0 #a0a0a0')
+    expect(reliefShadow('lowered', 2)).toContain('inset 4px 4px 0 0 #696969')
+  })
+
+  it('bordas 3D (5 e 6) ficam fora da caixa, com 2 px; as demais, dentro', () => {
+    expect(outsideFrame('lowered')).toEqual({ kind: 'lowered', width: 2 })
+    expect(outsideFrame('raised')).toEqual({ kind: 'raised', width: 2 })
+    for (const kind of ['none', 'box', 'shadowbox', 'resize', 'underline'] as const) expect(outsideFrame(kind)).toBeNull()
   })
 })

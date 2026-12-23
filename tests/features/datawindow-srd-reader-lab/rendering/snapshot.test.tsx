@@ -28,6 +28,21 @@ describe('cópia da folha para a imagem', () => {
     host.remove()
   })
 
+  it('leva as propriedades de layout das faces de estilo de edição (gap, grade, encolhimento, âncora à direita)', () => {
+    const host = document.createElement('div')
+    host.innerHTML = '<span style="display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start"><span style="position: absolute; right: 0px; bottom: 0px; flex-shrink: 0"></span></span>'
+    document.body.append(host)
+    const clone = inlineClone(host.firstElementChild!) as HTMLElement
+    const style = clone.getAttribute('style')!
+    expect(style).toContain('gap:6px')
+    // grid-template-columns também está na lista, mas o jsdom não o calcula em getComputedStyle.
+    const inner = (clone.firstElementChild as HTMLElement).getAttribute('style')!
+    expect(inner).toContain('right:0px')
+    expect(inner).toContain('bottom:0px')
+    expect(inner).toContain('flex-shrink:0')
+    host.remove()
+  })
+
   it('não leva estilos com url() para a imagem', () => {
     const host = document.createElement('div')
     host.style.backgroundImage = 'url("https://exemplo.invalid/a.png")'

@@ -34,14 +34,14 @@ const COMMON = 'Medidas pelo perfil de referência (V-03 pendente)'
 
 export const COVERAGE: readonly CoverageEntry[] = [
   { keyword: 'text', label: 'Texto', visual: 'limited', edit: 'experimental', limits: `${COMMON}; a fonte do navegador pode ter métricas diferentes das do Windows.` },
-  { keyword: 'column', label: 'Coluna', visual: 'partial', edit: 'experimental', limits: 'Mostra o nome do campo, como o Painter; não há dados. Listas, caixas de seleção e botões de opção aparecem como caixa simples.' },
+  { keyword: 'column', label: 'Coluna', visual: 'partial', edit: 'experimental', limits: 'Mostra o nome do campo, como o Painter; não há dados. O estilo de edição declarado aparece de forma estática: seta de lista (DropDownListBox e DropDownDataWindow com useasborder), caixa de seleção com o texto e botões de opção com as legendas de values. Nada é executado.' },
   { keyword: 'compute', label: 'Campo calculado', visual: 'partial', edit: 'experimental', limits: 'Mostra a expressão, que nunca é calculada.' },
   { keyword: 'line', label: 'Linha', visual: 'limited', edit: 'experimental', limits: `${COMMON}; espessura convertida por hipótese.` },
   { keyword: 'rectangle', label: 'Retângulo', visual: 'limited', edit: 'experimental', limits: `${COMMON}; hachuras aproximadas.` },
   { keyword: 'roundrectangle', label: 'Retângulo arredondado', visual: 'limited', edit: 'experimental', limits: `${COMMON}; curva dos cantos aproximada.` },
   { keyword: 'ellipse', label: 'Elipse', visual: 'limited', edit: 'experimental', limits: COMMON },
   { keyword: 'button', label: 'Botão', visual: 'limited', edit: 'experimental', limits: 'Aparência do Windows aproximada; ícones não são carregados.' },
-  { keyword: 'groupbox', label: 'Moldura de grupo', visual: 'limited', edit: 'experimental', limits: 'Moldura e título aproximados.' },
+  { keyword: 'groupbox', label: 'Moldura de grupo', visual: 'limited', edit: 'experimental', limits: 'Borda 2 (caixa) desenhada como no Painter; outras bordas com moldura aproximada.' },
   { keyword: 'bitmap', label: 'Imagem', visual: 'partial', edit: 'experimental', limits: 'A imagem nunca é carregada (segurança): aparece uma caixa com o nome.' },
   { keyword: 'report', label: 'Relatório aninhado', visual: 'none', edit: 'read-only', limits: 'Aparece como caixa de aviso com o tamanho declarado.' },
   { keyword: 'graph', label: 'Gráfico', visual: 'none', edit: 'read-only', limits: 'Aparece como caixa de aviso com o tamanho declarado.' },

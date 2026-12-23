@@ -1,5 +1,6 @@
 import type { LabElement } from '../model/types'
 import { findAttr, integerAttr, splitExpression } from '../model/values'
+import { REFERENCE_COLORS } from './colors'
 import { toDisplayFontSize, type DisplayFont, type UnitScale } from './units'
 
 /**
@@ -188,9 +189,27 @@ export function borderKind(element: LabElement): BorderKind {
 }
 
 /**
- * Borda em CSS, desenhada dentro da caixa (`box-shadow` inset) para não mudar a geometria, como o
- * Windows faz com as bordas 3D. Aproximação visual; as cores das bordas 3D são as do perfil de
- * referência do Windows (sombra #a0a0a0, luz #ffffff).
+ * Relevo 3D clássico do Windows, em duas camadas de 1 pixel (externa e interna), como medido no
+ * Painter: rebaixado = sombra e sombra escura em cima/à esquerda, luz interna e luz embaixo/à
+ * direita; elevado = o inverso. `scale` multiplica a espessura (zoom).
+ */
+export function reliefShadow(kind: 'lowered' | 'raised', scale = 1): string {
+  const c = REFERENCE_COLORS
+  const [outerTL, innerTL, innerBR, outerBR] = kind === 'lowered' ? [c.shadow, c.darkShadow, c.light, c.highlight] : [c.highlight, c.light, c.shadow, c.darkShadow]
+  // Pixel inteiro, nunca menos de 1: em zoom fracionário o traço não borra.
+  const one = reliefUnit(scale)
+  const two = one * 2
+  return [`inset ${one}px ${one}px 0 0 ${outerTL}`, `inset -${one}px -${one}px 0 0 ${outerBR}`, `inset ${two}px ${two}px 0 0 ${innerTL}`, `inset -${two}px -${two}px 0 0 ${innerBR}`].join(', ')
+}
+
+/** Espessura de uma camada do relevo na tela: 1 px a 100%, inteira e nunca menor que 1. */
+export function reliefUnit(zoom: number): number {
+  return Math.max(1, Math.round(zoom))
+}
+
+/**
+ * Borda em CSS, desenhada dentro da caixa (`box-shadow` inset). Usada assim pelo Button (relevo
+ * da própria face). Nos demais controles, as bordas 3D ficam fora da caixa (`outsideFrame`).
  */
 export function borderCss(kind: BorderKind, color: string): { boxShadow?: string; borderBottom?: string } {
   switch (kind) {
@@ -202,12 +221,21 @@ export function borderCss(kind: BorderKind, color: string): { boxShadow?: string
     case 'underline':
       return { borderBottom: `1px solid ${color}` }
     case 'lowered':
-      return { boxShadow: 'inset 1px 1px 0 0 #a0a0a0, inset -1px -1px 0 0 #ffffff' }
     case 'raised':
-      return { boxShadow: 'inset 1px 1px 0 0 #ffffff, inset -1px -1px 0 0 #a0a0a0' }
+      return { boxShadow: reliefShadow(kind) }
     default:
       return {}
   }
+}
+
+/**
+ * Bordas 3D (5 rebaixada, 6 elevada) de Text, Column e Compute: o Painter as desenha **fora** da
+ * caixa do controle, com 2 pixels, sem mudar a área do conteúdo. Medido na calibração visual
+ * (borda 5 de Column); a 6 segue o mesmo desenho por analogia, a confirmar no PowerBuilder.
+ * `null` para as demais bordas, que continuam dentro da caixa.
+ */
+export function outsideFrame(kind: BorderKind): { kind: 'lowered' | 'raised'; width: number } | null {
+  return kind === 'lowered' || kind === 'raised' ? { kind, width: 2 } : null
 }
 
 export const ALIGN_LABEL: Record<HorizontalAlign, string> = { left: 'esquerda', right: 'direita', center: 'centro', justify: 'justificado' }

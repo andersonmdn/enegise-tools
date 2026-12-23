@@ -6,7 +6,8 @@ import type { Geometry, LabBand, LabDocument, LabElement } from '../model/types'
 import { findAttr, integerAttr } from '../model/values'
 import { REFERENCE_COLORS, resolveBackground, resolveBandColor, resolvePaperColor, resolveTextColor } from '../rendering/colors'
 import { cssBorderStyle, cssFill, shapeLook, svgDashArray } from '../rendering/shapes'
-import { borderCss, borderKind, staticInteger, textLook, type TextLook } from '../rendering/typography'
+import { editStyle, type CheckBoxLook, type RadioLook } from '../rendering/edit-style'
+import { borderCss, borderKind, outsideFrame, reliefShadow, reliefUnit, staticInteger, textLook, type TextLook } from '../rendering/typography'
 import { fromDisplayX, fromDisplayY, toDisplayStroke, toDisplayX, toDisplayY, type UnitScale } from '../rendering/units'
 import { bandHeight, isMovable, selectModeOf, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
 import { GUTTER } from './zoom'
@@ -470,8 +471,13 @@ function beyond(dx: number, dy: number): boolean {
   return Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD
 }
 
+/**
+ * Passo da grade do modo Design: 8 px de tela a 100%, o espaçamento dos pontos do Painter na
+ * captura de referência. A grade é auxílio de edição, não parte do documento: a cor continua
+ * suave. Em zoom pequeno, o passo dobra para os pontos não virarem textura.
+ */
 function gridStep(zoom: number): number {
-  return Math.max(8, Math.round(10 * zoom * (zoom < 0.5 ? 4 : zoom < 0.9 ? 2 : 1)))
+  return Math.max(8, Math.round(8 * zoom * (zoom < 0.5 ? 4 : zoom < 0.9 ? 2 : 1)))
 }
 
 /** Deslocamento na tela → unidades nativas: primeiro remove o zoom, depois converte o eixo. */
@@ -625,6 +631,9 @@ function ControlView(props: ControlViewProps) {
   // Em seleção múltipla, só a referência tem alças; os demais ficam com o contorno tracejado.
   const showHandles = selected && primary && movable && geometry.kind === 'box'
   const stroke = strokeWidth(element, scale, zoom)
+  const frame = framedOutside(element, look)
+  // Mesma espessura do relevo (duas camadas de pixel inteiro), para a moldura não invadir o conteúdo.
+  const frameWidth = frame ? frame.width * reliefUnit(zoom) : 0
 
   return (
     <div
@@ -658,13 +667,23 @@ function ControlView(props: ControlViewProps) {
       {geometry.kind === 'line' ? (
         <LineShape element={element} geometry={geometry} box={box} scale={scale} zoom={zoom} stroke={stroke} selected={selected && !bare} offset={{ x: padX, y: padY }} />
       ) : (
-        <span
-          className="relative flex h-full w-full overflow-hidden"
-          data-shape={isShape(element) ? element.control! : undefined}
-          style={controlStyle(element, look, zoom, stroke, cornerRadius(element, scale, zoom))}
-        >
-          <ControlContent element={element} look={look} zoom={zoom} surface={surface} />
-        </span>
+        <>
+          {frame && (
+            <span
+              aria-hidden
+              data-border-frame={frame.kind}
+              className="pointer-events-none absolute"
+              style={{ left: padX - frameWidth, top: padY - frameWidth, width: w + frameWidth * 2, height: h + frameWidth * 2, boxShadow: reliefShadow(frame.kind, zoom) }}
+            />
+          )}
+          <span
+            className="relative flex h-full w-full overflow-hidden"
+            data-shape={isShape(element) ? element.control! : undefined}
+            style={controlStyle(element, look, zoom, stroke, cornerRadius(element, scale, zoom))}
+          >
+            <ControlContent element={element} look={look} zoom={zoom} surface={surface} height={h} />
+          </span>
+        </>
       )}
       {!bare && (
         <span
@@ -744,6 +763,8 @@ function strokeWidth(element: LabElement, scale: UnitScale, zoom: number): numbe
   return Math.max(1, toDisplayStroke(scale, pen.value) * zoom)
 }
 
+/** Altura de linha relativa à fonte (arredondada para pixel inteiro ao desenhar). */
+const LINE_HEIGHT = 1.15
 const JUSTIFY: Record<TextLook['align'], CSSProperties['justifyContent']> = { left: 'flex-start', right: 'flex-end', center: 'center', justify: 'flex-start' }
 /** Ponto de rotação de `font.escapement` pelo alinhamento (Users Guide, "Font.Escapement"). */
 const ROTATION_ORIGIN: Record<TextLook['align'], string> = { left: 'left bottom', right: 'right top', center: 'center', justify: 'left bottom' }
@@ -758,10 +779,13 @@ function textStyle(look: TextLook, zoom: number, element: LabElement): CSSProper
     fontStyle: look.italic ? 'italic' : undefined,
     textDecorationLine: decorations.length > 0 ? decorations.join(' ') : undefined,
     color: resolveTextColor(element).css ?? REFERENCE_COLORS.ink,
-    alignItems: 'center',
+    // O Painter desenha a primeira linha no topo da caixa (linha de base a 12 px em 10 pt, medido).
+    alignItems: 'flex-start',
     justifyContent: JUSTIFY[look.align],
     textAlign: look.align,
-    lineHeight: 1.15,
+    // Altura de linha em pixel inteiro, como a altura de célula do GDI: a linha de base cai no
+    // mesmo pixel do Painter (12 px em 10 pt); com valor fracionário, o navegador a arredonda para cima.
+    lineHeight: `${Math.round(look.font.px * zoom * LINE_HEIGHT)}px`,
   }
 }
 
@@ -772,7 +796,7 @@ function textStyle(look: TextLook, zoom: number, element: LabElement): CSSProper
  */
 function controlStyle(element: LabElement, look: TextLook | null, zoom: number, stroke: number, corner: string | null): CSSProperties {
   if (element.category === 'unrepresented') {
-    return { ...(look ? textStyle(look, zoom, element) : {}), justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
+    return { ...(look ? textStyle(look, zoom, element) : {}), alignItems: 'center', justifyContent: 'center', border: '1px dashed #b7791f', background: 'rgb(183 121 31 / 0.08)', color: '#92600e' }
   }
   const shape = shapeLook(element)
   const penStyle = cssBorderStyle(shape.dash)
@@ -786,15 +810,21 @@ function controlStyle(element: LabElement, look: TextLook | null, zoom: number, 
     case 'ellipse':
       return { border: pen, background: fill, borderRadius: '50%' }
     case 'bitmap':
-      return { ...(look ? textStyle(look, zoom, element) : {}), justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint, background: 'rgb(107 114 128 / 0.06)' }
+      return { ...(look ? textStyle(look, zoom, element) : {}), alignItems: 'center', justifyContent: 'center', border: `1px dotted ${PAPER.faint}`, color: PAPER.faint, background: 'rgb(107 114 128 / 0.06)' }
     default: {
       if (!look) return {}
       const background = resolveBackground(element)
       const kind = borderKind(element)
-      const base = { ...textStyle(look, zoom, element), ...borderCss(kind, REFERENCE_COLORS.ink), paddingInline: 1 }
+      // Bordas 3D de Text, Column e Compute ficam fora da caixa (moldura em `ControlView`).
+      const inside = element.control === 'button' || !framedOutside(element, look) ? borderCss(kind, REFERENCE_COLORS.ink) : {}
+      const base = { ...textStyle(look, zoom, element), ...inside, paddingInline: 1 }
+      if (element.control === 'column') {
+        // O Painter mostra o nome da Column sempre à esquerda; o `alignment` vale para os dados.
+        return { ...base, justifyContent: 'flex-start', textAlign: 'left', background: background.css ?? undefined }
+      }
       if (element.control === 'button') {
         // Botão: face e relevo do Windows quando o SRD não traz fundo traduzível (perfil de referência).
-        return { ...base, justifyContent: 'center', textAlign: 'center', background: background.css ?? REFERENCE_COLORS.buttonFace, boxShadow: borderCss(kind === 'none' ? 'raised' : kind, REFERENCE_COLORS.ink).boxShadow }
+        return { ...base, alignItems: 'center', justifyContent: 'center', textAlign: 'center', background: background.css ?? REFERENCE_COLORS.buttonFace, boxShadow: borderCss(kind === 'none' ? 'raised' : kind, REFERENCE_COLORS.ink).boxShadow }
       }
       if (element.control === 'groupbox') {
         return { ...base, alignItems: 'flex-start', background: background.css ?? undefined, boxShadow: undefined, borderBottom: undefined, overflow: 'visible' }
@@ -816,6 +846,13 @@ function cornerRadius(element: LabElement, scale: UnitScale, zoom: number): stri
   return `${Math.max(0, toDisplayX(scale, width.value) * zoom)}px / ${Math.max(0, toDisplayY(scale, height.value) * zoom)}px`
 }
 
+/** Moldura 3D desenhada fora da caixa: Text, Column e Compute com borda 5 ou 6. */
+function framedOutside(element: LabElement, look: TextLook | null) {
+  if (!look || element.category === 'unrepresented') return null
+  if (element.control !== 'text' && element.control !== 'column' && element.control !== 'compute') return null
+  return outsideFrame(borderKind(element))
+}
+
 function isShape(element: LabElement): boolean {
   return ['line', 'rectangle', 'roundrectangle', 'ellipse'].includes(element.control ?? '')
 }
@@ -826,8 +863,12 @@ function hasText(element: LabElement): boolean {
 }
 
 /** Texto do controle como o Painter mostra: legenda do Text, nome da Column, expressão do Compute. */
-function ControlContent({ element, look, zoom, surface }: { element: LabElement; look: TextLook | null; zoom: number; surface: string }) {
+function ControlContent({ element, look, zoom, surface, height }: { element: LabElement; look: TextLook | null; zoom: number; surface: string; height: number }) {
   if (element.category === 'unrepresented') return <span className="truncate px-1">{element.keyword} · não representado</span>
+  // Caixa que só comporta uma linha: o texto é cortado na borda em vez de quebrar. A métrica do
+  // navegador pode sair 1 ou 2 px mais larga que a do GDI; quebrar esconderia palavras inteiras
+  // que o Painter mostra.
+  const singleLine = look !== null && height < look.font.px * zoom * LINE_HEIGHT * 2
   switch (element.control) {
     case 'line':
     case 'rectangle':
@@ -837,32 +878,139 @@ function ControlContent({ element, look, zoom, surface }: { element: LabElement;
     case 'bitmap':
       return <span className="truncate px-1">imagem{element.caption ? `: ${element.caption}` : ''}</span>
     case 'groupbox': {
-      const half = look ? (look.font.px * zoom) / 2 : 6
+      // Linha no meio da primeira linha de texto, em pixel inteiro (sem borrar o traço).
+      const half = look ? Math.floor((look.font.px * zoom) / 2) : 6
+      const kind = borderKind(element)
+      // Borda 2 (caixa): retângulo de 1 px na cor do texto da janela, como medido no Painter.
+      // Demais bordas: moldura aproximada (sem referência medida).
+      const box = kind === 'box' || kind === 'resize'
       return (
         <>
-          <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 rounded-[2px]" style={{ top: half, boxShadow: 'inset 0 0 0 1px #a0a0a0' }} />
-          <span className="relative ml-2 whitespace-pre px-0.5" style={{ background: surface }}>
+          <span
+            aria-hidden
+            data-groupbox-frame={box ? 'box' : 'approximate'}
+            className={cn('pointer-events-none absolute inset-x-0 bottom-0', !box && 'rounded-[2px]')}
+            style={{ top: half, boxShadow: `inset 0 0 0 ${reliefUnit(zoom)}px ${box ? REFERENCE_COLORS.ink : REFERENCE_COLORS.shadow}` }}
+          />
+          <span className="relative whitespace-pre" style={{ marginLeft: 8 * zoom, paddingInline: 1 * zoom, background: surface }}>
             {element.caption ?? element.name ?? ''}
           </span>
         </>
       )
     }
     case 'compute':
-      return <TextRun look={look}>{element.caption ? `=${element.caption}` : '=?'}</TextRun>
+      return (
+        <TextRun look={look} nowrap={singleLine}>
+          {element.caption ? `=${element.caption}` : '=?'}
+        </TextRun>
+      )
+    case 'column':
+      return <ColumnFace element={element} look={look} zoom={zoom} />
     default:
-      return <TextRun look={look}>{element.caption ?? element.name ?? ''}</TextRun>
+      return (
+        <TextRun look={look} nowrap={singleLine}>
+          {element.caption ?? element.name ?? ''}
+        </TextRun>
+      )
   }
+}
+
+/** Distância do quadrado da caixa de seleção ao texto, medida no Painter. */
+const CHECK_GAP = 6
+
+/** Botão de seta da lista suspensa, medido no Painter: 16 px, relevo elevado, triângulo de 9 × 5 px. */
+const ARROW_BUTTON = 16
+
+/**
+ * Face da Column pelo estilo de edição declarado (`rendering/edit-style.ts`): nome do campo, seta
+ * de lista, caixa de seleção ou botões de opção. Aparência estática: nada é executado.
+ */
+function ColumnFace({ element, look, zoom }: { element: LabElement; look: TextLook | null; zoom: number }) {
+  const style = editStyle(element)
+  const name = element.caption ?? element.name ?? ''
+  if (style.checkbox) return <CheckBoxFace look={look} zoom={zoom} checkbox={style.checkbox} />
+  if (style.radio) return <RadioFace look={look} zoom={zoom} radio={style.radio} fallback={name} />
+  return (
+    <>
+      <span className="flex min-w-0 flex-1 items-start" data-edit-style={style.kind} style={{ paddingRight: style.dropdownArrow ? ARROW_BUTTON * zoom : undefined, justifyContent: 'flex-start' }}>
+        <TextRun look={look} nowrap>
+          {name}
+        </TextRun>
+      </span>
+      {style.dropdownArrow && (
+        <span
+          aria-hidden
+          data-dropdown-arrow
+          className="absolute inset-y-0 right-0 flex items-center justify-center"
+          style={{ width: ARROW_BUTTON * zoom, background: REFERENCE_COLORS.buttonFace, boxShadow: reliefShadow('raised', zoom) }}
+        >
+          <svg width={9 * zoom} height={5 * zoom} viewBox="0 0 9 5" className="block">
+            <polygon points="0,0 9,0 4.5,5" fill={REFERENCE_COLORS.ink} />
+          </svg>
+        </span>
+      )}
+    </>
+  )
+}
+
+/** Quadrado de 13 px da caixa de seleção (desmarcado), rebaixado com `threed=yes`. */
+function CheckSquare({ zoom, threeD, round }: { zoom: number; threeD: boolean; round?: boolean }) {
+  const size = (round ? 12 : 13) * zoom
+  return (
+    <span
+      aria-hidden
+      data-check-square={round ? 'radio' : 'checkbox'}
+      className="block shrink-0"
+      style={{
+        width: size,
+        height: size,
+        background: REFERENCE_COLORS.paper,
+        borderRadius: round ? '50%' : undefined,
+        boxShadow: threeD ? reliefShadow('lowered', zoom) : `inset 0 0 0 ${reliefUnit(zoom)}px ${REFERENCE_COLORS.ink}`,
+      }}
+    />
+  )
+}
+
+function CheckBoxFace({ look, zoom, checkbox }: { look: TextLook | null; zoom: number; checkbox: CheckBoxLook }) {
+  return (
+    <span data-edit-style="checkbox" className={cn('flex min-w-0 flex-1 items-start', checkbox.leftText && 'flex-row-reverse justify-end')} style={{ gap: CHECK_GAP * zoom }}>
+      <CheckSquare zoom={zoom} threeD={checkbox.threeD} />
+      {checkbox.text !== null && (
+        <TextRun look={look} nowrap>
+          {checkbox.text}
+        </TextRun>
+      )}
+    </span>
+  )
+}
+
+function RadioFace({ look, zoom, radio, fallback }: { look: TextLook | null; zoom: number; radio: RadioLook; fallback: string }) {
+  const options = radio.options.length > 0 ? radio.options : [fallback]
+  return (
+    <span data-edit-style="radiobuttons" className="grid min-w-0 flex-1 content-start" style={{ gridTemplateColumns: `repeat(${radio.columns}, minmax(0, 1fr))` }}>
+      {options.map((option, index) => (
+        <span key={index} className={cn('flex min-w-0 items-start', radio.leftText && 'flex-row-reverse justify-end')} style={{ gap: CHECK_GAP * zoom }}>
+          <CheckSquare zoom={zoom} threeD={radio.threeD} round />
+          <TextRun look={look} nowrap>
+            {option}
+          </TextRun>
+        </span>
+      ))}
+    </span>
+  )
 }
 
 /**
  * Texto recortado na caixa do controle, sem reticências (o PowerBuilder corta). Quebras do SRD
- * (`~r~n`) são mantidas e linhas longas quebram por palavra quando a altura comporta.
+ * (`~r~n`) são mantidas e linhas longas quebram por palavra quando a altura comporta. `nowrap`:
+ * uma linha só, cortada (nome de Column e legendas de opção, como o Painter mostra).
  */
-function TextRun({ look, children }: { look: TextLook | null; children: React.ReactNode }) {
+function TextRun({ look, children, nowrap }: { look: TextLook | null; children: React.ReactNode; nowrap?: boolean }) {
   const rotation = look?.rotation ?? 0
   return (
     <span
-      className="block max-h-full min-w-0 overflow-hidden whitespace-pre-wrap break-words"
+      className={cn('block max-h-full min-w-0 overflow-hidden', nowrap ? 'whitespace-pre' : 'whitespace-pre-wrap break-words')}
       style={{
         width: look?.align === 'justify' ? '100%' : undefined,
         transform: rotation ? `rotate(${-rotation}deg)` : undefined,

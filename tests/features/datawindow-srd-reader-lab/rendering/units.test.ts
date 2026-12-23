@@ -9,6 +9,7 @@ import {
   REFERENCE_PROFILE,
   resolveUnits,
   toDisplayFontSize,
+  gdiFontPx,
   toDisplayHeight,
   toDisplayStroke,
   toDisplayWidth,
@@ -113,14 +114,26 @@ describe('conversão inversa', () => {
 describe('toDisplayFontSize', () => {
   it('negativo: pontos tipográficos, pt × 96 / 72, em qualquer unidade', () => {
     for (const scale of [pbu, pixels, inch, cm, unitScale(null)]) {
-      expect(toDisplayFontSize(scale, { status: 'ok', value: -10 })).toEqual({ px: pointsToPx(10), source: 'points', reason: null })
+      expect(toDisplayFontSize(scale, { status: 'ok', value: -10 })).toMatchObject({ px: 13, source: 'points', reason: null })
     }
     expect(pointsToPx(9)).toBe(12)
     expect(pointsToPx(10)).toBeCloseTo(13.333, 3)
   })
 
+  it('altura desenhada em pixel inteiro, como o GDI (10 pt → 13 px; 8 pt → 11 px)', () => {
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: -10 }).px).toBe(13)
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: -8 }).px).toBe(11)
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: -9 }).px).toBe(12)
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: 50 }).px).toBe(13) // 12,5 px em PBU
+    expect(gdiFontPx(0.2)).toBe(1)
+    expect(gdiFontPx(12.5)).toBe(13)
+    expect(gdiFontPx(12.49)).toBe(12)
+    // O valor exato fica guardado para mostrar o tamanho do SRD sem arredondamento.
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: -10 }).exactPx).toBeCloseTo(13.333, 3)
+  })
+
   it('positivo: unidade do DataWindow, no eixo vertical', () => {
-    expect(toDisplayFontSize(pbu, { status: 'ok', value: 64 })).toEqual({ px: 16, source: 'units', reason: null })
+    expect(toDisplayFontSize(pbu, { status: 'ok', value: 64 })).toMatchObject({ px: 16, exactPx: 16, source: 'units', reason: null })
     // Exemplo da documentação: 500 milésimos de polegada = meia polegada = 48 px CSS.
     expect(toDisplayFontSize(inch, { status: 'ok', value: 500 }).px).toBeCloseTo(48)
     expect(toDisplayFontSize(pixels, { status: 'ok', value: 13 }).px).toBe(13)
@@ -137,7 +150,7 @@ describe('toDisplayFontSize', () => {
     for (const [scale, read, reason] of cases) {
       const font = toDisplayFontSize(scale, read)
       expect(font.source).toBe('fallback')
-      expect(font.px).toBe(pointsToPx(FALLBACK_FONT_POINTS))
+      expect(font.px).toBe(Math.round(pointsToPx(FALLBACK_FONT_POINTS)))
       expect(font.reason).toMatch(reason)
     }
   })

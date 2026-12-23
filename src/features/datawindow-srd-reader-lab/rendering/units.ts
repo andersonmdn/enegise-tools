@@ -185,8 +185,10 @@ export type FontSizeSource =
   | 'fallback'
 
 export interface DisplayFont {
-  /** Pixels CSS a 100%, antes do zoom. */
+  /** Pixels CSS a 100%, antes do zoom, inteiros como no GDI (é o tamanho desenhado). */
   readonly px: number
+  /** Conversão exata, antes do arredondamento do GDI (para mostrar o valor do SRD). */
+  readonly exactPx: number
   readonly source: FontSizeSource
   /** Por que o tamanho é o de reserva. */
   readonly reason: string | null
@@ -195,17 +197,28 @@ export interface DisplayFont {
 /**
  * Tamanho da fonte em pixels CSS a 100%. Um ponto é 1/72 de polegada lógica, e a polegada
  * lógica corresponde a 96 pixels CSS: `pt × 96 / 72`. Expressões não são avaliadas.
+ *
+ * O Windows (GDI) cria a fonte com altura inteira em pixels (`LOGFONT.lfHeight`, arredondada:
+ * 10 pt a 96 dpi vira 13 px, não 13,33). Por isso o tamanho desenhado é arredondado. Medição na
+ * calibração visual contra o Painter: com 13,33 px os textos saíam ~3% mais largos e quebravam
+ * linha onde o Painter não quebra. Perfil de referência a 96 dpi (V-03 pendente).
  */
 export function toDisplayFontSize(scale: UnitScale, read: IntegerRead): DisplayFont {
-  const fallback = (reason: string): DisplayFont => ({ px: pointsToPx(FALLBACK_FONT_POINTS), source: 'fallback', reason })
+  const sized = (exactPx: number, source: FontSizeSource, reason: string | null = null): DisplayFont => ({ px: gdiFontPx(exactPx), exactPx, source, reason })
+  const fallback = (reason: string): DisplayFont => sized(pointsToPx(FALLBACK_FONT_POINTS), 'fallback', reason)
   if (read.status === 'missing') return fallback('font.height ausente')
   if (read.status === 'not-integer') {
     return fallback(read.reading === 'expression' ? 'font.height definido por expressão, não avaliada' : 'font.height não é inteiro literal')
   }
-  if (read.value < 0) return { px: pointsToPx(-read.value), source: 'points', reason: null }
+  if (read.value < 0) return sized(pointsToPx(-read.value), 'points')
   if (read.value === 0) return fallback('font.height igual a 0')
   if (scale.basis === 'none') return fallback('font.height positivo com unidade do DataWindow não identificada')
-  return { px: toDisplayY(scale, read.value), source: 'units', reason: null }
+  return sized(toDisplayY(scale, read.value), 'units')
+}
+
+/** Altura inteira de fonte, como o GDI; nunca menos de 1 pixel. */
+export function gdiFontPx(px: number): number {
+  return Math.max(1, Math.round(px))
 }
 
 export function pointsToPx(points: number): number {

@@ -19,7 +19,9 @@ import { findAttr, splitExpression } from '../model/values'
  * **Evidência da comunidade (não oficial):** o byte alto é um marcador: 0x02 texto da janela,
  * 0x04 face de botão, 0x08 barra de rolagem, 0x10 área de trabalho do aplicativo, 0x20
  * transparente, 0x40 fundo da janela (ex.: 1073741824, 67108864, 553648127). Essa leitura está no
- * perfil de referência abaixo, a confirmar na V-04.
+ * perfil de referência abaixo, a confirmar na V-04. Exceção observada na calibração visual: com
+ * 0x08 e bytes baixos diferentes de zero, o Painter não usa a cor da barra de rolagem (ver
+ * `OBSERVED_SPECIAL_COLORS`); esses valores ficam sem tradução, salvo os observados.
  *
  * **Hipótese:** `background.mode=2`, frequente nas exportações, segue a constante OPAQUE (2) do
  * Windows GDI (SetBkMode: TRANSPARENT=1, OPAQUE=2). Fica marcada como hipótese.
@@ -85,6 +87,7 @@ export interface SystemColor {
 export const SYSTEM_COLORS: readonly SystemColor[] = [
   { flag: 0x02, label: 'Texto da janela (Window Text)', css: '#000000' },
   { flag: 0x04, label: 'Face de botão (Button Face)', css: '#f0f0f0' },
+  // Só com os bytes baixos zerados (134217728); com bytes baixos, ver OBSERVED_SPECIAL_COLORS.
   { flag: 0x08, label: 'Barra de rolagem (Scroll Bar)', css: '#c8c8c8' },
   { flag: 0x10, label: 'Área de trabalho do aplicativo (Application Workspace)', css: '#ababab' },
   { flag: 0x40, label: 'Fundo da janela (Window Background)', css: '#ffffff' },
@@ -101,9 +104,28 @@ export const REFERENCE_COLORS = {
   paper: '#ffffff',
   /** Botão sem fundo declarado (Button Face). */
   buttonFace: '#f0f0f0',
+  /**
+   * Relevo 3D clássico do Windows 10/11 (tema claro): luz, luz interna, sombra e sombra escura
+   * (COLOR_BTNHIGHLIGHT, COLOR_3DLIGHT, COLOR_BTNSHADOW, COLOR_3DDKSHADOW). Valores medidos na
+   * captura de referência do Painter: borda 3D rebaixada, seta de lista e caixa de seleção.
+   */
+  highlight: '#ffffff',
+  light: '#e3e3e3',
+  shadow: '#a0a0a0',
+  darkShadow: '#696969',
 } as const
 
+/**
+ * Números especiais com byte alto 0x08 e bytes baixos diferentes de zero: não são a barra de
+ * rolagem. Só entram aqui os observados no Painter (hipótese de uma observação, a confirmar na V-04);
+ * os demais ficam sem tradução.
+ */
+const OBSERVED_SPECIAL_COLORS: readonly { value: number; css: string; label: string }[] = [
+  { value: 0x08000081, css: '#ff0000', label: 'Cor especial 0x08000081 (vermelho observado no Painter)' },
+]
+
 const TRANSPARENT_FLAG = 0x20
+const SCROLL_BAR_FLAG = 0x08
 const MAX_RGB = 0xffffff
 const MAX_LONG = 0x7fffffff
 
@@ -140,6 +162,22 @@ export function resolveColorNumber(value: number, raw: string | null = String(va
       label: 'Transparente',
       reason: 'marcador de transparência (valor da comunidade, a confirmar na V-04)',
     }
+  }
+  const observed = OBSERVED_SPECIAL_COLORS.find((item) => item.value === value)
+  if (observed) {
+    return {
+      ...base,
+      representation: 'system',
+      css: observed.css,
+      // Uma única observação no Painter, sem documentação: hipótese até a V-04.
+      confidence: 'hypothesis',
+      label: observed.label,
+      reason: 'cor especial sem documentação: desenhada como observada na captura de referência do Painter (a confirmar na V-04)',
+    }
+  }
+  if (flag === SCROLL_BAR_FLAG && low !== 0) {
+    // Os bytes baixos mudam a cor: o Painter desenhou 0x08000081 em vermelho, não na cor da barra de rolagem.
+    return { ...base, representation: 'unknown', css: null, confidence: 'fallback', label: null, reason: 'cor especial (byte alto 0x08 com bytes baixos) sem correspondência conhecida' }
   }
   const system = SYSTEM_COLORS.find((item) => item.flag === flag)
   if (system) {

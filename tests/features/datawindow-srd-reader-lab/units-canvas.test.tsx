@@ -75,8 +75,8 @@ describe('Desenho com units=0 (PowerBuilder units)', () => {
     // Formas sem texto não recebem tamanho de fonte.
     expect(canvas().getByRole('button', { name: 'Linha l_base' })).not.toHaveAttribute('data-font-source')
     const inner = (name: string) => canvas().getByRole('button', { name }).firstElementChild as HTMLElement
-    expect(px(inner('Texto t_rotulo').style.fontSize)).toBeCloseTo(13.333, 3) // 10 pt
-    expect(px(inner('Texto t_valor').style.fontSize)).toBeCloseTo(10.667, 3) // 8 pt
+    expect(px(inner('Texto t_rotulo').style.fontSize)).toBe(13) // 10 pt, pixel inteiro como o GDI
+    expect(px(inner('Texto t_valor').style.fontSize)).toBe(11) // 8 pt
     expect(inner('Texto t_rotulo')).toHaveStyle({ fontWeight: '700', fontStyle: 'italic' })
     expect(canvas().getByRole('button', { name: 'Texto t_rotulo' })).toHaveAttribute('data-font-source', 'points')
     expect(canvas().getByRole('button', { name: 'Texto t_expr' })).toHaveAttribute('data-font-source', 'fallback')
