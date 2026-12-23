@@ -1,5 +1,24 @@
 # DataWindow Editor — changelog
 
+## 0.1.0-beta.4 — 2026-12-23
+
+Ações direto sobre os controles, com o botão direito.
+
+### Novo
+
+- **Menu contextual** no desenho: botão direito num controle mostra só o que vale para ele (editar propriedades, duplicar, mover para banda, excluir). Cada item executa o mesmo comando da barra e do painel, com as mesmas verificações, e vira uma entrada do Ctrl+Z.
+- Com **vários controles selecionados**, o botão direito num deles preserva a seleção e oferece as ações do conjunto: propriedades em lote, alinhar, distribuir, igualar largura e altura, mover para banda, duplicar e excluir. O que não se aplica aparece desabilitado, com o motivo.
+- Botão direito no **espaço vazio de uma banda**: criar Text, Compute, Column (pelo campo), formas e controles no ponto do clique. O Compute pede a expressão antes de criar; a banda Detail cresce se o controle passar do fim dela.
+- **GroupBox**: o botão direito no interior abre o menu do controle de dentro (ou o de criação, no vazio); a borda e o título abrem o do GroupBox.
+- Menu também na lista **Bandas e controles**, com "Localizar no desenho".
+- Modo **Simples** com as ações do dia a dia; **Avançado** acrescenta "Ver origem no SRD" e os diagnósticos do elemento. No modo Visualizar, o menu só mostra propriedades.
+- Teclado: tecla de menu ou Shift+F10 no controle ou item com foco; setas, Enter e Esc; o foco volta ao elemento ao fechar.
+
+### Mantido como antes
+
+- Clique esquerdo, seleção, arraste e redimensionamento não mudaram. Campos de texto e painéis mantêm o menu do navegador.
+- Não há "trazer para frente" nem "enviar para trás": mudar a ordem das instruções no SRD continua sem suporte comprovado.
+
 ## 0.1.0-beta.3 — 2026-12-23
 
 Correção encontrada numa demonstração para uma PO.

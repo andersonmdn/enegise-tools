@@ -39,6 +39,15 @@ A edição (modo **Editar**) é experimental. Um arquivo exportado por ela ainda
 - Só a banda **Detail** cresce sozinha quando um controle passa do fim dela; nenhuma banda diminui sozinha. Altura do Detail definida por expressão não é alterada.
 - O código de build exibido em "Sobre esta versão" numa versão local reflete o último commit, com aviso quando há alterações não salvas no Git.
 
+### Limitações dos menus de botão direito (0.1.0-beta.4)
+
+- Não há **trazer para frente / enviar para trás**: a ordem das instruções no SRD não tem suporte comprovado como ordem visual.
+- **Criar** pelo menu usa o tamanho do modelo no ponto do clique; as dimensões se ajustam depois, pelas alças ou pelas propriedades.
+- **Column** pelo menu exige escolher o campo.
+- **Compute** pede a expressão antes de criar.
+- O menu não aparece em campos de texto: ali vale o menu do navegador.
+- Itens indisponíveis aparecem desabilitados, com o motivo.
+
 ## Privacidade
 
 O arquivo é processado só no navegador; a importação não envia o conteúdo e nada fica guardado. O aplicativo é publicado na internet, e a página não é privada. Extensões do navegador têm regras próprias. O uso com arquivos da empresa depende da política da empresa.

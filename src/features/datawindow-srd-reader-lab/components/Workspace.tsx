@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -11,22 +11,30 @@ import {
   Circle,
   Columns3,
   CopyPlus,
+  FileCode2,
   Group,
+  LayoutGrid,
   Image,
+  LocateFixed,
   Minus,
   MousePointer2,
+  MoveVertical,
   RectangleHorizontal,
+  Shapes,
   Sigma,
+  SlidersHorizontal,
   Square,
   SquareRoundCorner,
   StretchHorizontal,
   StretchVertical,
   Trash2,
+  TriangleAlert,
   Type,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, type ContextAction, type ContextEntry, type ContextMenuState } from '@/components/ui/context-menu'
 import { Dialog } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { downloadBytes } from '../edit/download'
@@ -60,7 +68,7 @@ import { useEditor, type CommitResult, type DocumentStatus } from '../use-editor
 import { BatchPropertiesPanel } from './BatchPropertiesPanel'
 import { ChangesPanel } from './ChangesPanel'
 import { ConfirmDialog } from './ConfirmDialog'
-import { bandHeight, isMovable, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
+import { bandHeight, isMovable, type CanvasContextTarget, type CreateKind, type CreateShape, type SelectMode } from './canvas-model'
 import { DesignCanvas } from './DesignCanvas'
 import { DiagnosticNavigator } from './DiagnosticNavigator'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
@@ -116,6 +124,25 @@ const SYNTHETIC_SIZE: Record<CreateKind, readonly [number, number]> = {
 
 /** De onde veio a seleção: define se o desenho e a árvore rolam até o elemento. */
 type Origin = 'canvas' | 'outside'
+
+/**
+ * Menu contextual aberto: sobre a seleção (aberto num elemento do desenho ou da árvore) ou sobre
+ * o ponto vazio de uma banda. As entradas são montadas a cada render a partir do estado atual,
+ * com as mesmas ações da barra e dos painéis.
+ */
+type MenuTarget =
+  | { readonly kind: 'selection'; readonly origin: 'canvas' | 'tree' }
+  | { readonly kind: 'band'; readonly bandId: string; readonly x: number; readonly y: number }
+interface OpenMenu {
+  readonly target: MenuTarget
+  readonly x: number
+  readonly y: number
+}
+/**
+ * Abertura pelo teclado (tecla de menu, Shift+F10): o `contextmenu` que o navegador gera logo
+ * depois é ignorado, só uma vez e só onde o editor tem menu próprio (nunca em campos de texto).
+ */
+const KEYBOARD_MENU_WINDOW = 500
 
 /** Largura mínima do desenho, em pixels CSS a 100%, quando não há controles com posição. */
 const MIN_WIDTH = 200
@@ -236,8 +263,15 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   const [confirmRemove, setConfirmRemove] = useState<{ readonly ids: readonly string[]; readonly warnings: readonly string[] } | null>(null)
   /** Muda ao soltar as setas: teclas mantidas pressionadas formam uma única operação. */
   const [nudgeToken, setNudgeToken] = useState(0)
+  const [menu, setMenu] = useState<OpenMenu | null>(null)
+  /** Ao fechar o menu, o foco volta ao elemento de origem ou vai ao painel de propriedades. */
+  const [menuFocus, setMenuFocus] = useState<{ readonly origin: 'canvas' | 'tree' | 'band'; readonly properties: boolean } | null>(null)
+  const keyboardMenuAt = useRef(0)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const detailsRef = useRef<HTMLDivElement>(null)
+  /** Estado mais recente, para o fechamento do menu (ver `restoreMenuFocus`). */
+  const latest = useRef<{ menuFocus: typeof menuFocus; selectedId: string | null; menuOpen: boolean }>({ menuFocus: null, selectedId: null, menuOpen: false })
 
   // O que deixou de existir (exclusão, desfazer de uma criação) sai da seleção sem efeito colateral.
   const selection = liveSelection(rawSelection, (id) => elementsById.has(id))
@@ -541,8 +575,9 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       : { templateKey: '', synthetic: syntheticItem(pick.kind, metrics, 'modelo-sintetico') }
   }
 
-  function create(kind: CreateKind, bandId: string, shape: CreateShape) {
-    const fieldIndex = kind === 'column' ? toolField : null
+  /** `fieldIndex`: campo da Column; padrão, o da ferramenta ativa. O menu contextual informa o seu. */
+  function create(kind: CreateKind, bandId: string, shape: CreateShape, columnField: number | null = toolField) {
+    const fieldIndex = kind === 'column' ? columnField : null
     const field = fieldIndex !== null ? fields[fieldIndex - 1] : undefined
     const pick = kind === 'column' && field ? pickColumnTemplate(document.elements, field.id) : templates[kind]
     if (!pick.ok) return
@@ -662,12 +697,19 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
 
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    // Eventos de diálogos (portal) também sobem até aqui: com o diálogo aberto, o documento não muda.
-    if (target.closest('[role="dialog"]')) return
+    // Eventos de diálogos e do menu contextual (portal) também sobem até aqui: enquanto estão
+    // abertos, as teclas são deles (Esc fecha o menu sem mudar a seleção).
+    if (target.closest('[role="dialog"], [role="menu"]')) return
+    // Campos de texto mantêm o menu nativo e os atalhos do navegador.
     const typing = target.closest('input, textarea, select, [contenteditable="true"]') !== null
     if (typing) return
     const inCanvas = viewportRef.current?.contains(target) ?? false
     const inTree = target.closest('nav[aria-label="Estrutura do DataWindow"]') !== null
+
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      if (openKeyboardMenu(target, inCanvas, inTree)) event.preventDefault()
+      return
+    }
     const command = (event.ctrlKey || event.metaKey) && !event.altKey
     const key = event.key.toLowerCase()
 
@@ -722,6 +764,16 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     }
   }
 
+  /** O menu já foi aberto pela tecla: o `contextmenu` que o navegador gera em seguida é ignorado. */
+  function skipKeyboardContextMenu(event: MouseEvent<HTMLDivElement>) {
+    const opened = keyboardMenuAt.current
+    keyboardMenuAt.current = 0
+    if (opened && Date.now() - opened < KEYBOARD_MENU_WINDOW && hasOwnMenu(event.target as Element)) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
   /** Encerra o grupo de Undo do movimento pelo teclado: a próxima seta abre uma entrada nova. */
   function endNudge() {
     setNudgeToken((token) => token + 1)
@@ -729,6 +781,264 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
 
   function onKeyUp(event: KeyboardEvent) {
     if (ARROWS[event.key]) endNudge()
+  }
+
+  // ── Menu contextual ──────────────────────────────────────────────────────────
+
+  /**
+   * Botão direito num elemento (desenho ou árvore). Fora da seleção: ele passa a ser a seleção.
+   * Já na seleção: a seleção inteira é preservada e o menu vale para o conjunto.
+   */
+  function openElementMenu(id: string, origin: 'canvas' | 'tree', point: { readonly x: number; readonly y: number }) {
+    if (!elementsById.has(id)) return
+    chooseTool(null)
+    if (!selectedIds.has(id)) select(id, origin === 'tree' ? 'outside' : 'canvas')
+    setMenuFocus({ origin, properties: false })
+    setMenu({ target: { kind: 'selection', origin }, x: point.x, y: point.y })
+  }
+
+  /** Botão direito no ponto vazio de uma banda: a seleção é limpa e o menu oferece criar ali. */
+  function openCanvasMenu(target: CanvasContextTarget, point: { readonly x: number; readonly y: number }) {
+    if (target.kind === 'element') {
+      openElementMenu(target.id, 'canvas', point)
+      return
+    }
+    chooseTool(null)
+    setSelection(EMPTY_SELECTION)
+    setMenuFocus({ origin: 'band', properties: false })
+    setMenu({ target, x: point.x, y: point.y })
+  }
+
+  /** Tecla de menu ou Shift+F10 sobre um controle ou item da árvore com foco; `false` = nada a abrir. */
+  function openKeyboardMenu(target: HTMLElement, inCanvas: boolean, inTree: boolean): boolean {
+    const item = inTree ? target.closest<HTMLElement>('[data-tree-id]') : inCanvas ? target.closest<HTMLElement>('[data-element-id]') : null
+    let id = item ? (inTree ? item.dataset.treeId : item.dataset.elementId) : undefined
+    let anchor = item
+    // Na área de desenho sem controle com foco: o menu da seleção atual, junto à referência.
+    if (!id && inCanvas && selectedId) {
+      id = selectedId
+      anchor = viewportRef.current?.querySelector<HTMLElement>(`[data-element-id="${selectedId}"]`) ?? null
+    }
+    if (!id) return false
+    keyboardMenuAt.current = Date.now()
+    const rect = anchor?.getBoundingClientRect()
+    openElementMenu(id, inTree ? 'tree' : 'canvas', { x: (rect?.left ?? 0) + Math.min(rect?.width ?? 0, 12), y: rect?.bottom ?? 0 })
+    return true
+  }
+
+  /** Abre o painel de detalhes na aba de propriedades, no modo (Simples ou Avançado) já escolhido. */
+  function openProperties() {
+    if (!isOpen('details')) togglePanel('details')
+    setTab(viewing ? 'inspect' : 'properties')
+    setMenuFocus((current) => current && { ...current, properties: true })
+  }
+
+  function openSource() {
+    if (!isOpen('details')) togglePanel('details')
+    setTab('source')
+    setMenuFocus((current) => current && { ...current, properties: true })
+  }
+
+  function locate(id: string) {
+    const element = elementsById.get(id)
+    if (element?.category === 'band') {
+      const band = document.bands.find((item) => item.sourceId === id)
+      if (band) goToBand(band.id)
+      return
+    }
+    viewportRef.current?.querySelector(`[data-element-id="${id}"]`)?.scrollIntoView?.({ block: 'center', inline: 'center' })
+  }
+
+  /**
+   * Foco depois de fechar: painel de propriedades, ou o elemento de origem pela referência atual
+   * da seleção (a ação pode tê-la mudado, como ao duplicar). O Radix chama `onClosed` com as props
+   * do último render em que o menu estava aberto (antes da ação): o estado vem de `latest`.
+   */
+  function restoreMenuFocus() {
+    const back = latest.current.menuFocus
+    // Outro menu já abriu (botão direito em outro alvo com este aberto): o foco é dele.
+    if (latest.current.menuOpen || !back) return
+    setMenuFocus(null)
+    setTimeout(() => {
+      const doc = globalThis.document
+      // Um diálogo aberto pela ação (confirmação, expressão do Compute) ou outro menu ficam com o foco.
+      if (doc.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      // Fechado por clique fora num campo ou botão: o foco fica onde o usuário o pôs.
+      const active = doc.activeElement
+      if (active && active !== doc.body && !active.closest('[data-context-menu]')) return
+      if (back.properties && detailsRef.current) {
+        detailsRef.current.focus({ preventScroll: true })
+        return
+      }
+      const primary = latest.current.selectedId
+      const selector = primary ? (back.origin === 'tree' ? `[data-tree-id="${primary}"]` : `[data-element-id="${primary}"]`) : null
+      const element = selector ? doc.querySelector<HTMLElement>(selector) : null
+      ;(element ?? viewportRef.current)?.focus({ preventScroll: true })
+    }, 0)
+  }
+
+  const fromToolbar = (action: ToolbarAction, extra: Partial<ContextAction> = {}): ContextAction => ({
+    kind: 'action',
+    id: action.id,
+    label: action.label,
+    icon: action.icon,
+    shortcut: action.shortcut,
+    unavailable: action.unavailable,
+    ...extra,
+  })
+
+  /**
+   * Entradas do menu a partir do estado atual (só dados; `runMenuAction` executa). Os itens da
+   * barra entram com o mesmo id, rótulo, atalho e motivo de indisponibilidade. Modo Simples: ações
+   * do dia a dia; Avançado: também as técnicas (origem no SRD, diagnósticos).
+   */
+  const menuState = (open: OpenMenu): ContextMenuState | null => {
+    const advanced = viewing ? technicalTree : propertiesView === 'advanced'
+    const entries: ContextEntry[] = []
+    const separator = (id: string) => {
+      if (entries.length > 0 && entries.at(-1)!.kind !== 'separator') entries.push({ kind: 'separator', id })
+    }
+    if (open.target.kind === 'band') {
+      const target = open.target
+      const band = document.bands.find((item) => item.id === target.bandId)
+      if (!band) return null
+      if (!viewing) {
+        const createItem = (kind: CreateKind): ContextAction => {
+          const pick = templates[kind]
+          // Compute (expressão) e Bitmap sintético (arquivo) pedem o valor antes de criar.
+          const asks = kind === 'compute' || (kind === 'bitmap' && pick.ok && pick.source === 'synthetic')
+          return {
+            kind: 'action',
+            id: `create:${kind}`,
+            label: `Criar ${createDef(kind).label}${asks ? '…' : ''}`,
+            icon: CREATE_ICONS[kind],
+            unavailable: pick.ok ? null : pick.reason,
+          }
+        }
+        const byPalette = (group: PaletteGroup) => CREATABLE.filter((def) => def.palette === group && def.kind !== 'column').map((def) => createItem(def.kind))
+        entries.push(...byPalette('data'))
+        entries.push({
+          kind: 'submenu',
+          id: 'create-column',
+          label: 'Inserir Column',
+          icon: CREATE_ICONS.column,
+          unavailable: fields.length === 0 ? 'o documento não tem campos em table(...)' : null,
+          items: fields.map((field) => ({
+            kind: 'action',
+            id: `create-column:${field.index}`,
+            label: field.name ?? `campo ${field.index}`,
+            unavailable: fieldProblem(field),
+          })),
+        })
+        entries.push({ kind: 'submenu', id: 'create-shape', label: 'Criar forma', icon: Shapes, items: byPalette('shape') })
+        entries.push({ kind: 'submenu', id: 'create-control', label: 'Criar controle', icon: LayoutGrid, items: byPalette('control') })
+        separator('sep-band')
+      }
+      entries.push({
+        kind: 'action',
+        id: 'select-band',
+        label: 'Selecionar banda',
+        icon: MousePointer2,
+        unavailable: band.sourceId && elementsById.has(band.sourceId) ? null : 'a banda não tem instrução própria no SRD',
+      })
+      return { x: open.x, y: open.y, title: `Banda ${band.label}`, entries }
+    }
+
+    if (selectedElements.length === 0 || !selected) return null
+    const multiple = selectedElements.length > 1
+    const controls = selectedElements.every((element) => element.category === 'control')
+    entries.push({
+      kind: 'action',
+      id: 'properties',
+      label: viewing ? 'Ver propriedades' : multiple ? 'Editar propriedades em lote' : 'Editar propriedades',
+      icon: SlidersHorizontal,
+    })
+    if (open.target.origin === 'tree' && !multiple && (selected.geometry || selected.category === 'band')) {
+      entries.push({ kind: 'action', id: 'locate', label: 'Localizar no desenho', icon: LocateFixed })
+    }
+    if (!viewing && controls) {
+      separator('sep-edit')
+      entries.push(fromToolbar(manageActions[0], { label: multiple ? 'Duplicar seleção' : 'Duplicar' }))
+      const targets = bandOptions.filter((band) => band.id.toLowerCase() !== currentBand)
+      entries.push({
+        kind: 'submenu',
+        id: 'move-band',
+        label: 'Mover para banda',
+        icon: MoveVertical,
+        unavailable: bandProblem ?? (targets.length === 0 ? 'o documento não tem outra banda' : null),
+        items: targets.map((band) => ({ kind: 'action', id: `move-band:${band.id}`, label: band.label })),
+      })
+      if (multiple) {
+        separator('sep-layout')
+        entries.push({ kind: 'submenu', id: 'align', label: 'Alinhar', icon: AlignStartVertical, unavailable: alignProblem, items: alignActions.map((action) => fromToolbar(action)) })
+        entries.push({
+          kind: 'submenu',
+          id: 'spacing',
+          label: 'Distribuir e igualar',
+          icon: AlignHorizontalDistributeCenter,
+          items: [...distributeActions, ...equalizeActions].map((action) => fromToolbar(action)),
+        })
+      }
+    }
+    if (advanced && !multiple) {
+      separator('sep-technical')
+      entries.push({ kind: 'action', id: 'source', label: 'Ver origem no SRD', icon: FileCode2 })
+      const count = byElement.get(selected.id)?.length ?? 0
+      if (count > 0) entries.push({ kind: 'action', id: 'diagnostics', label: `Ver diagnósticos (${count})`, icon: TriangleAlert })
+    }
+    if (!viewing && controls) {
+      separator('sep-remove')
+      entries.push(fromToolbar(manageActions[1], { label: multiple ? 'Excluir seleção' : 'Excluir', destructive: true }))
+    }
+    const title = multiple ? `${selectedElements.length} elementos selecionados` : elementTitle(selected)
+    return { x: open.x, y: open.y, title, entries }
+  }
+
+  /** Executa o item escolhido: sempre uma função que já existe (barra, painel, criação). */
+  function runMenuAction(id: string) {
+    const toolbar = [...manageActions, ...alignActions, ...distributeActions, ...equalizeActions].find((action) => action.id === id)
+    if (toolbar) {
+      if (!toolbar.unavailable) toolbar.onClick()
+      return
+    }
+    const [command, argument] = id.split(/:(.*)/s)
+    const target = menu?.target
+    switch (command) {
+      case 'properties':
+        openProperties()
+        return
+      case 'locate':
+        if (selectedId) locate(selectedId)
+        return
+      case 'source':
+        openSource()
+        return
+      case 'diagnostics': {
+        const first = selected ? byElement.get(selected.id)?.[0] : undefined
+        if (first) {
+          showDiagnostic(first)
+          openProperties()
+        }
+        return
+      }
+      case 'move-band':
+        moveSelectionToBand(argument)
+        return
+      case 'select-band': {
+        const band = target?.kind === 'band' ? document.bands.find((item) => item.id === target.bandId) : undefined
+        if (band?.sourceId && elementsById.has(band.sourceId)) select(band.sourceId, 'outside')
+        return
+      }
+      case 'create':
+      case 'create-column': {
+        if (target?.kind !== 'band') return
+        const shape: CreateShape = { x: target.x, y: target.y, x2: null, y2: null }
+        // As propriedades abrem com o controle criado (`commitCreate`); aqui só o painel fica visível.
+        if (!isOpen('details')) togglePanel('details')
+        if (command === 'create') create(argument as CreateKind, target.bandId, shape, null)
+        else create('column', target.bandId, shape, Number(argument))
+      }
+    }
   }
 
   // ── Barra de layout ──────────────────────────────────────────────────────────
@@ -811,12 +1121,22 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
         { id: 'file', label: 'Arquivo' },
       ]
   const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id
+  useEffect(() => {
+    latest.current = { menuFocus, selectedId, menuOpen: menu !== null }
+  }, [menuFocus, selectedId, menu])
   const coverage = documentCoverage(document)
   const limited = coverage.lines.filter((line) => line.entry.visual === 'partial' || line.entry.visual === 'none' || line.notDrawn > 0)
   const paperProps = { document, elementsById, width, scale }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={endNudge} onPointerDown={endNudge}>
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+      onBlur={endNudge}
+      onPointerDown={endNudge}
+      onContextMenuCapture={skipKeyboardContextMenu}
+    >
       <DocumentBar
         fileName={result.file.name}
         status={editor.status}
@@ -906,6 +1226,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                 technical={technicalTree}
                 onTechnicalChange={setTechnicalTree}
                 onSelect={(id, mode) => select(id, 'outside', mode)}
+                onContextMenu={(id, point) => openElementMenu(id, 'tree', point)}
               />
             ) : (
               <FieldsPanel
@@ -973,6 +1294,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
               onGeometries={(changes, label) => applyGeometries(changes, label)}
               onCreate={create}
               onMoveToBand={applyBandMove}
+              onContextMenu={openCanvasMenu}
             />
           </div>
         </section>
@@ -996,7 +1318,14 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                 </button>
               ))}
             </div>
-            <div role="tabpanel" aria-label={tabs.find((item) => item.id === activeTab)!.label} className="min-h-0 flex-1 overflow-auto">
+            <div
+              ref={detailsRef}
+              role="tabpanel"
+              aria-label={tabs.find((item) => item.id === activeTab)!.label}
+              // Recebe o foco ao abrir as propriedades pelo menu contextual.
+              tabIndex={-1}
+              className="min-h-0 flex-1 overflow-auto focus:outline-none"
+            >
               {activeTab === 'inspect' && (
                 <InspectorPanel document={document} element={selected} bands={document.bands} fields={fields} scale={scale} count={selectedElements.length} />
               )}
@@ -1129,6 +1458,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       </Dialog>
       {output === 'print' && <PrintStage {...paperProps} onDone={closeOutput} />}
       {output === 'present' && <PresentationView {...paperProps} onClose={closeOutput} />}
+      <ContextMenu build={menu ? () => menuState(menu) : null} onAction={runMenuAction} onClose={() => setMenu(null)} onClosed={restoreMenuFocus} />
       <ExpressionDialog
         open={pending !== null}
         request={pending?.request}
@@ -1139,6 +1469,15 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       />
     </div>
   )
+}
+
+/**
+ * Alvo onde a tecla de menu abre o menu do editor: controle, item da árvore ou área de desenho.
+ * Campos de texto nunca: lá o menu nativo vale sempre.
+ */
+function hasOwnMenu(target: Element): boolean {
+  if (target.closest('input, textarea, select, [contenteditable="true"]')) return false
+  return target.closest('[data-element-id], [data-tree-id], [data-testid="layout-viewport"]') !== null
 }
 
 /** Instrução da ferramenta de criação ativa, sobre o desenho. */

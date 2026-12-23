@@ -23,6 +23,15 @@ export interface CreateShape {
   readonly y2: number | null
 }
 
+/**
+ * Alvo do botão direito no desenho, pelo mesmo hit testing do clique (`pickAt`): um controle
+ * (no GroupBox, só a borda e o título contam) ou o ponto vazio de uma banda, em unidades
+ * nativas relativas a ela.
+ */
+export type CanvasContextTarget =
+  | { readonly kind: 'element'; readonly id: string }
+  | { readonly kind: 'band'; readonly bandId: string; readonly x: number; readonly y: number }
+
 /** Sem altura no SRD, a banda vai até o controle mais baixo; o diagnóstico avisa. */
 export function bandHeight(band: LabBand, elementsById: ReadonlyMap<string, LabElement>): number {
   if (band.height !== null) return band.height

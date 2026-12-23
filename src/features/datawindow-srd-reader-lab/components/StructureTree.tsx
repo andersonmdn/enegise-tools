@@ -25,6 +25,11 @@ interface StructureTreeProps {
   onTechnicalChange?: (technical: boolean) => void
   /** Ctrl/Cmd + clique acrescenta ou retira; Shift + clique seleciona o intervalo. */
   onSelect: (id: string, mode: SelectMode) => void
+  /**
+   * Botão direito (ou tecla de menu) num item: quem recebe decide a seleção e abre o menu, com as
+   * mesmas regras do desenho. Sem esta função, vale o menu nativo do navegador.
+   */
+  onContextMenu?: (id: string, point: { readonly x: number; readonly y: number }) => void
 }
 
 interface Section {
@@ -50,6 +55,7 @@ export function StructureTree({
   technical = false,
   onTechnicalChange,
   onSelect,
+  onContextMenu,
 }: StructureTreeProps) {
   const [filter, setFilter] = useState('')
   const filterId = useId()
@@ -136,12 +142,12 @@ export function StructureTree({
               <ul>
                 {rows.map((row) => (
                   <li key={`${row.element.id}-${row.label ?? ''}`}>
-                    <TreeButton element={row.element} label={row.label} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} />
+                    <TreeButton element={row.element} label={row.label} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} onContextMenu={onContextMenu} />
                     {row.children && row.children.length > 0 && (
                       <ul className="ml-3 border-l pl-1">
                         {row.children.map((child) => (
                           <li key={child.id}>
-                            <TreeButton element={child} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} />
+                            <TreeButton element={child} selectedIds={selectedIds} selectedId={selectedId} warned={warned} onSelect={onSelect} onContextMenu={onContextMenu} />
                           </li>
                         ))}
                       </ul>
@@ -164,6 +170,7 @@ function TreeButton({
   selectedId,
   warned,
   onSelect,
+  onContextMenu,
 }: {
   element: LabElement
   label?: string
@@ -171,6 +178,7 @@ function TreeButton({
   selectedId: string | null
   warned: ReadonlySet<string>
   onSelect: (id: string, mode: SelectMode) => void
+  onContextMenu?: (id: string, point: { readonly x: number; readonly y: number }) => void
 }) {
   const selected = selectedIds.has(element.id)
   const primary = selected && element.id === selectedId && selectedIds.size > 1
@@ -184,6 +192,13 @@ function TreeButton({
     <button
       type="button"
       onClick={(event) => onSelect(element.id, selectModeOf(event))}
+      onContextMenu={
+        onContextMenu &&
+        ((event) => {
+          event.preventDefault()
+          onContextMenu(element.id, { x: event.clientX, y: event.clientY })
+        })
+      }
       aria-current={selected ? 'true' : undefined}
       data-tree-id={element.id}
       data-primary={primary ? 'true' : undefined}
