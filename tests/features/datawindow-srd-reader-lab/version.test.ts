@@ -18,7 +18,7 @@ describe('versão do Beta', () => {
 
   it('as notas desta versão vêm do changelog, sem marcação Markdown', () => {
     expect(RELEASE_NOTES?.version).toBe(BETA_VERSION)
-    expect(RELEASE_NOTES?.sections.map((section) => section.title)).toContain('Novo')
+    expect(RELEASE_NOTES?.sections.length).toBeGreaterThan(0)
     expect(RELEASE_NOTES?.sections.flatMap((section) => section.items).join(' ')).not.toMatch(/\*\*|`/)
     expect(releaseNotes('# x\n\n## 1.0.0 — 2026-01-01\n\n### Novo\n\n- **a** `b`\n\n## 0.9.0\n\n### Novo\n\n- c', '1.0.0')).toEqual({
       version: '1.0.0',

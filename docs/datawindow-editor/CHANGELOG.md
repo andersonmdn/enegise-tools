@@ -1,5 +1,19 @@
 # DataWindow Editor — changelog
 
+## 0.1.0-beta.3 — 2026-12-23
+
+Correção encontrada numa demonstração para uma PO.
+
+### Corrigido
+
+- A banda **Detail** cresce sozinha quando um controle passa do fim dela: ao arrastar (a borda acompanha o controle durante o arraste e as bandas seguintes descem), com as setas do teclado, ao mudar Y ou Altura no painel, ao criar, duplicar ou trazer controles de outra banda. A altura nova acomoda o controle mais baixo da banda, com uma pequena folga, e é gravada no `.srd` exportado.
+- Mover controles para cima não diminui o Detail. Ctrl+Z desfaz o movimento e o crescimento juntos; Esc durante o arraste cancela os dois.
+- Se a altura do Detail for uma expressão, ela não é alterada, e a barra de status avisa.
+
+### Mantido como antes
+
+- Cabeçalho, rodapé, resumo e bandas de grupo não crescem sozinhos. Para levar um controle do Detail a uma banda de baixo, use "Mudar de banda".
+
 ## 0.1.0-beta.2 — 2026-12-23
 
 Experiência mais simples para Product Owners, a partir do retorno de uma PO.

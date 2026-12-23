@@ -25,7 +25,7 @@ O arquivo é lido só no seu navegador. A importação não envia o conteúdo, e
 - **PageDown/PageUp** ou as setas passam de um elemento para o próximo.
 - O painel à esquerda tem a lista **Bandas e controles**: mostra só as bandas do documento e, em cada uma, os elementos que aparecem no desenho. Clique num item para selecioná-lo no desenho.
 - Marque **Mostrar itens técnicos** se precisar ver o restante (dados do arquivo, fonte de dados, colunas da tabela, grupos). Nada é apagado por estar oculto; se o item selecionado for técnico, a lista avisa.
-- A versão da ferramenta aparece ao lado do nome, na barra superior (por exemplo, "Beta 0.1.0-beta.2"). Clique nela para abrir **Sobre esta versão**, com as novidades, o código do build e as limitações.
+- A versão da ferramenta aparece ao lado do nome, na barra superior (por exemplo, "Beta 0.1.0-beta.3"). Clique nela para abrir **Sobre esta versão**, com as novidades, o código do build e as limitações.
 
 ## 5. Como usar o zoom
 

@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
 import { print, type SrdTree } from '@/features/datawindow-editor/syntax'
+import { detailFitMargin, fitDetailBand } from './edit/band-fit'
 import { prepareExport, type ExportResult, type OriginalSource } from './edit/export'
 import { changeCount, compareTrees, patchItems, setAttrAt, StructureError, type StructureReport } from './edit/structure'
 import { findAttrRaw, type AttrRef } from './edit/tree-edit'
 import { adaptTree } from './model/adapt'
 import type { LabDocument } from './model/types'
 import type { LabLoad } from './read/load'
+import { unitScale } from './rendering/units'
 
 type Loaded = Extract<LabLoad, { status: 'loaded' }>
 
@@ -124,7 +126,11 @@ export type DocumentStatus =
   /** Igual ao último arquivo exportado. */
   | 'exported'
 
-export type CommitResult = { readonly ok: true } | { readonly ok: false; readonly error: string }
+/** `notice`: a operação valeu, mas algo ficou de fora (por exemplo, a altura do Detail não é literal). */
+export type CommitResult = { readonly ok: true; readonly notice?: string } | { readonly ok: false; readonly error: string }
+
+const NOT_LITERAL_NOTICE =
+  'a altura da banda Detail não é um número inteiro literal (expressão ou ausente) e não foi alterada; a banda é desenhada até o controle mais baixo'
 
 const EMPTY_REPORT: StructureReport = { values: [], addedAttrs: [], removedItems: [], addedItems: [] }
 
@@ -149,6 +155,11 @@ export function useEditor(result: Loaded) {
     () => (state.tree === original.tree ? result.document : adaptTree(state.tree, print(state.tree))),
     [state.tree, original.tree, result.document],
   )
+  // Margem do crescimento do Detail na unidade do documento (a conversão é a da camada de unidades).
+  const marginRef = useRef(detailFitMargin(unitScale(document.units)))
+  useLayoutEffect(() => {
+    marginRef.current = detailFitMargin(unitScale(document.units))
+  }, [document.units])
   const report: StructureReport = useMemo(() => {
     const comparison = compareTrees(original.tree, state.tree)
     return comparison.ok ? comparison.report : EMPTY_REPORT
@@ -162,14 +173,19 @@ export function useEditor(result: Loaded) {
    * estado atual: se for recusada, nada muda e o motivo volta para quem chamou (transacional).
    */
   const apply = useCallback((label: string, op: Operation, group: string | null = null): CommitResult => {
+    // Regra única de crescimento do Detail: vale para toda operação, na mesma entrada do histórico.
+    const fitted: Operation = (tree, mint) => fitDetailBand(tree, op(tree, mint), marginRef.current).tree
     let key = latest.current.nextKey
+    let notice: string | undefined
     try {
-      op(latest.current.tree, () => `n${key++}`)
+      const before = latest.current.tree
+      const fit = fitDetailBand(before, op(before, () => `n${key++}`), marginRef.current)
+      if (fit.status === 'not-literal') notice = NOT_LITERAL_NOTICE
     } catch (error) {
       return { ok: false, error: error instanceof StructureError ? error.message : 'operação recusada' }
     }
-    dispatch({ type: 'apply', label, op, group })
-    return { ok: true }
+    dispatch({ type: 'apply', label, op: fitted, group })
+    return notice ? { ok: true, notice } : { ok: true }
   }, [])
 
   /** Troca de valores de atributos existentes, validados pelo parser (caminho do painel). */

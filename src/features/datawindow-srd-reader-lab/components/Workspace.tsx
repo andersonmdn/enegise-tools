@@ -31,7 +31,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { downloadBytes } from '../edit/download'
 import type { ExportResult } from '../edit/export'
-import { align, clampDelta, distribute, equalize, layoutProblem, moveAll, placedOf, relocate, resizeAll, type AlignEdge, type Axis, type Dimension } from '../edit/layout'
+import { align, clampDelta, distribute, GROWABLE_BAND, equalize, layoutProblem, moveAll, placedOf, relocate, resizeAll, type AlignEdge, type Axis, type Dimension } from '../edit/layout'
 import { encodeBatch, type BatchField, type FieldModel } from '../edit/properties'
 import { outgoingReferences, removalImpact, scanReferences } from '../edit/references'
 import { metricsOf, syntheticItem } from '../edit/synthetic'
@@ -368,18 +368,24 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   function run(label: string, op: Parameters<typeof editor.apply>[1], group: string | null = null): CommitResult {
     setActiveDiagnosticId(null)
     const outcome = editor.apply(label, op, group)
-    if (outcome.ok) setMessage(null)
+    if (outcome.ok) noticeOrClear(label, outcome)
     else note(`${label}: recusado, ${outcome.error}`, 'warning')
     return outcome
+  }
+
+  function noticeOrClear(label: string, outcome: Extract<CommitResult, { ok: true }>) {
+    if (outcome.notice) note(`${label}: ${outcome.notice}`, 'warning')
+    else setMessage(null)
   }
 
   function commitField(field: FieldModel, raw: string): CommitResult {
     if (!selected) return { ok: false, error: 'nenhum elemento selecionado' }
     setMessage(null)
     setActiveDiagnosticId(null)
-    return editor.commit(`${field.label} de ${selected.name ?? selected.keyword}`, [
-      { ref: { itemKey: selected.id, attrIndex: field.attrIndex }, name: field.name, after: raw },
-    ])
+    const label = `${field.label} de ${selected.name ?? selected.keyword}`
+    const outcome = editor.commit(label, [{ ref: { itemKey: selected.id, attrIndex: field.attrIndex }, name: field.name, after: raw }])
+    if (outcome.ok) noticeOrClear(label, outcome)
+    return outcome
   }
 
   function insertAttr(name: string, raw: string): CommitResult {
@@ -613,7 +619,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     const label = bandOptions.find((band) => band.id === bandId)?.label ?? bandId
     const subject = moves.size === 1 ? elementTitle(elementsById.get([...moves.keys()][0])!) : `${moves.size} controles`
     const outcome = run(`Mudar ${subject} para ${label}`, (tree) => moveToBand(tree, moves))
-    if (outcome.ok) note(`${subject} na banda ${label}: nome, identidade e referências preservados (Ctrl+Z desfaz)`)
+    if (outcome.ok && !outcome.notice) note(`${subject} na banda ${label}: nome, identidade e referências preservados (Ctrl+Z desfaz)`)
   }
 
   /** Pelo painel: mantém X e Y, encaixando cada grupo de origem dentro da banda de destino. */
@@ -622,7 +628,8 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       note(`Mudar de banda indisponível: ${bandProblem}`, 'warning')
       return
     }
-    const height = bandHeights.get(bandId) ?? 0
+    // O Detail não empurra os controles para cima: cresce para acomodá-los (`band-fit.ts`).
+    const height = bandId === GROWABLE_BAND ? Infinity : (bandHeights.get(bandId) ?? 0)
     const changes = new Map<string, Geometry>()
     const bySource = new Map<string, typeof placed>()
     for (const item of placed) bySource.set(item.band, [...(bySource.get(item.band) ?? []), item])

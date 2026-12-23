@@ -143,3 +143,41 @@ Origem: retorno de uma PO sobre dificuldade de navegação e de leitura das info
 - Cores do sistema escolhidas viram RGB fixo; borda e alinhamento com códigos fora das listas só no Avançado.
 - O hash de build local reflete o HEAD (com aviso quando há alterações não commitadas).
 - **Pendente:** CI do PR, merge, deploy e confirmação da versão publicada no navegador. V-01, G-01, V-03, V-04, V-05, F1-06, F2-02 e DP-09 sem mudança.
+
+## Versão 0.1.0-beta.3 — crescimento automático do Detail (2026-12-23)
+
+Origem: problema visto numa demonstração para uma PO. Ao arrastar um controle para baixo, a banda Detail não crescia.
+
+### Causa
+
+`clampDelta` (`edit/layout.ts`) limitava o deslocamento vertical à altura atual da banda, no arraste e nas setas, e nada aumentava a altura da banda.
+
+### O que foi feito
+
+- Regra única e pura em `edit/band-fit.ts` (`fitDetailBand`, `detailHeightFor`, `detailFitMargin`), aplicada em `use-editor.apply` a toda operação (arraste, teclado, painel Y/Altura, criar, duplicar, inserir Column/Compute, Mudar de banda), na mesma entrada do histórico.
+- A regra só cresce. Age apenas quando um controle do Detail, alterado ou novo, passa da altura atual. Considera todos os controles da banda com geometria literal (box e line pelos dois pontos). Não age quando a operação edita a própria instrução detail (altura manual respeitada). Outras bandas nunca mudam.
+- `clampDelta` não limita mais o Detail para baixo. `relocate` para o Detail usa limite infinito (arraste de outra banda e "Mudar de banda").
+- Prévia do arraste no `DesignCanvas` (`heightsFor`) usa a mesma regra. A borda do Detail, as bandas seguintes e a folha acompanham durante o gesto. Esc cancela.
+
+### Decisões
+
+- Margem de 4 px CSS a 100%, convertidos pela camada de unidades (`nativeStep`, mínimo 1 unidade). Não há convenção comprovada do PowerBuilder para essa folga.
+- Altura do Detail por expressão ou ausente não é gravada. A barra de status avisa só se a operação passar da extensão desenhada.
+- Arrastar do Detail para uma banda de baixo deixou de ser possível por arraste, porque o Detail cresce no lugar. Usar "Mudar de banda" (registrado no changelog e em `LIMITACOES-CONHECIDAS.md`).
+- Rolagem automática perto da borda do viewport: não implementada (secundária).
+- `BETA_VERSION = 0.1.0-beta.3`. `version.test.ts` e `po-experience.test.tsx` passaram a ler as notas de `RELEASE_NOTES` em vez de texto fixo da beta.2.
+
+### Evidências (somente locais)
+
+- Testes novos `tests/features/datawindow-srd-reader-lab/edit/band-fit.test.ts` e `detail-auto-grow.test.tsx`: cenários A–F, Esc, seleção múltipla, Undo/Redo, exportar e reimportar, expressão, Mudar de banda.
+- `pnpm test:run`: 62 arquivos, 924 testes passando; `typecheck` ok; `lint` sem erros (1 aviso preexistente em `ado-markdown`); `build` ok.
+- Revisões (`et-review`), ciclo 1:
+  - `et-revisor-tecnico`: aviso indevido com altura por expressão (corrigido); arraste Detail para banda de baixo (aceito como decisão documentada, com teste); lacunas de teste (cobertas).
+  - `et-revisor-qualidade`: sem achado de segurança ou privacidade; regra duplicada no componente (extraída para `detailHeightFor`); versão em documentos (atualizada).
+  - Reavaliação: ambos aprovaram.
+- **Validação manual em navegador real** (build de produção local, Edge headless via DevTools Protocol, SRD sintético `d_grow_ficticio`): versão "Beta 0.1.0-beta.3"; Detail 120 para 214 durante o arraste, Summary 160 para 254, folha 210 para 304; Desfazer volta a 120 e Y 70; Refazer reaplica; nenhuma requisição de rede com conteúdo após a importação (só uma fonte estática do app).
+- Nada disso é validação no PowerBuilder.
+
+### Pendente
+
+- CI, merge e deploy a registrar após o PR.
