@@ -2,6 +2,7 @@ import { print, type SrdAttr, type SrdItem, type SrdTree } from '@/features/data
 import { treeOffsets } from '../model/source'
 import type { Geometry } from '../model/types'
 import { checkRaw, decodeInteger, encodeInteger, encodeText, isIntegerRaw } from './codecs'
+import { familyConflict } from './column-spec'
 import { translate } from './layout'
 import { isInsertable } from './properties'
 import { brokenReference } from './references'
@@ -708,6 +709,8 @@ function itemDifference(a: SrdItem, b: SrdItem): string | null {
     if (names.has(lower)) return `atributo ${attr.name} duplicado`
     names.add(lower)
     if (!isInsertable(a.keyword, attr.name)) return `atributo ${attr.name} acrescentado fora do catálogo de inclusão`
+    const conflict = familyConflict(a.body.attrs.map((existing) => existing.name), attr.name)
+    if (conflict) return `estilos de edição misturados: ${conflict}`
     if (!/^[ \t]+$/.test(attr.lead) || !/^[ \t]*=[ \t]*$/.test(attr.separator)) return `atributo ${attr.name} acrescentado com espaços inválidos`
     if (!checkRaw(attr.name, attr.raw).ok) return `valor de ${attr.name} recusado pelo parser`
   }

@@ -14,6 +14,7 @@ import {
   FileCode2,
   Group,
   LayoutGrid,
+  ListChecks,
   Image,
   LocateFixed,
   Minus,
@@ -49,6 +50,7 @@ import {
   columnCreationProblem,
   createControl,
   moveToBand,
+  nameOf,
   type BandMove,
   duplicateControls,
   duplicationProblem,
@@ -65,6 +67,10 @@ import type { Geometry, LabDiagnostic, LabElement } from '../model/types'
 import type { LabLoad } from '../read/load'
 import { fromDisplayX, fromDisplayY, nativeStep, toDisplayWidth, unitScale } from '../rendering/units'
 import { useEditor, type CommitResult, type DocumentStatus } from '../use-editor'
+import type { PlannedChange } from '../standards/analyze'
+import { applyChanges, ordered, standardizeNewColumn } from '../standards/apply'
+import { INITIAL_STANDARDS, type StandardsState } from '../standards/session'
+import { StandardsPanel } from './StandardsPanel'
 import { BatchPropertiesPanel } from './BatchPropertiesPanel'
 import { ChangesPanel } from './ChangesPanel'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -93,7 +99,7 @@ import { StructureTree } from './StructureTree'
 import { fitZoom, GUTTER, PAPER_MARGIN, stepZoom } from './zoom'
 
 type Loaded = Extract<LabLoad, { status: 'loaded' }>
-type Tab = 'inspect' | 'document' | 'properties' | 'changes' | 'source' | 'diagnostics' | 'file'
+type Tab = 'inspect' | 'document' | 'properties' | 'standards' | 'changes' | 'source' | 'diagnostics' | 'file'
 type PanelId = 'tree' | 'details'
 type LeftTab = 'tree' | 'fields'
 /**
@@ -264,6 +270,12 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   /** Muda ao soltar as setas: teclas mantidas pressionadas formam uma única operação. */
   const [nudgeToken, setNudgeToken] = useState(0)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
+  /** Padrões de DataWindow: perfil e informações do usuário, só na memória deste documento. */
+  const [standards, setStandards] = useState<StandardsState>(INITIAL_STANDARDS)
+  /** "Aplicar padrão à Column": nome da Column analisada sozinha na aba Padrões. */
+  const [standardsScope, setStandardsScope] = useState<string | null>(null)
+  /** Campo da próxima Column inserida com padrão (aba Padrões, "Nova Column com padrão"). */
+  const [standardInsert, setStandardInsert] = useState<number | null>(null)
   /** Ao fechar o menu, o foco volta ao elemento de origem ou vai ao painel de propriedades. */
   const [menuFocus, setMenuFocus] = useState<{ readonly origin: 'canvas' | 'tree' | 'band'; readonly properties: boolean } | null>(null)
   const keyboardMenuAt = useRef(0)
@@ -559,6 +571,40 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
   function chooseTool(kind: CreateKind | null, field: number | null = null) {
     setTool(kind)
     setToolField(kind === 'column' ? field : null)
+    if (kind !== 'column' || field !== standardInsert) setStandardInsert(null)
+  }
+
+  // ── Padrões de DataWindow ────────────────────────────────────────────────────
+  /** Recomendações escolhidas: uma operação do histórico, conferida como a exportação. */
+  function applyStandards(changes: readonly PlannedChange[], label: string): CommitResult {
+    // A troca de estilo recria a Column com identidade nova: a mesma operação, com as identidades
+    // que o editor dará, diz qual instrução passa a ser a Column selecionada.
+    const keys = editor.peekKeys(ordered(changes).length)
+    let next = 0
+    let reselect: string | null = null
+    if (selected?.control === 'column' && selected.name) {
+      try {
+        const preview = applyChanges(editor.tree, changes, () => keys[next++], result.original.tree)
+        reselect = preview.items.find((item) => item.keyword.toLowerCase() === 'column' && nameOf(item)?.toLowerCase() === selected.name!.toLowerCase())?.key ?? null
+      } catch {
+        reselect = null
+      }
+    }
+    const outcome = run(label, (tree, mint) => applyChanges(tree, changes, mint, result.original.tree))
+    if (outcome.ok && reselect && reselect !== selected?.id) setSelection(single(reselect))
+    return outcome
+  }
+
+  function armStandardInsert(fieldIndex: number) {
+    chooseTool('column', fieldIndex)
+    setStandardInsert(fieldIndex)
+    note('Clique no desenho para posicionar a Column; ela nasce com o padrão do perfil')
+  }
+
+  function openStandards(columnName: string | null) {
+    setStandardsScope(columnName)
+    setTab('standards')
+    if (!isOpen('details')) togglePanel('details')
   }
 
   /** Geometria de referência do modelo: a do controle do arquivo ou o tamanho padrão do sintético. */
@@ -607,13 +653,35 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
     const [key] = editor.peekKeys(1)
     const fieldName = extra.fieldIndex ? (fields[extra.fieldIndex - 1]?.name ?? '') : ''
     const repeated = kind === 'column' && extra.fieldIndex ? (fields[extra.fieldIndex - 1]?.usages.length ?? 0) > 0 : false
-    const historyLabel = kind === 'column' ? `Inserir Column ${fieldName}`.trim() : `Criar ${label}`
+    // Nova Column com padrão: a inserção e o padrão formam uma só operação (um Ctrl+Z).
+    const standard = kind === 'column' && extra.fieldIndex != null && extra.fieldIndex === standardInsert
+    const historyLabel = kind === 'column' ? `Inserir Column ${fieldName}${standard ? ' com padrão' : ''}`.trim() : `Criar ${label}`
     const spec = { ...templateSpec(pick), band, geometry, text: createDef(kind).initialText, ...extra }
-    const outcome = (pending ? editor.apply : run)(historyLabel, (tree, mint) => createControl(tree, spec, mint()))
+    // Se o padrão for recusado no conjunto, a Column entra sem ele (e o aviso diz isso): a inserção não se perde.
+    let degraded = false
+    const outcome = (pending ? editor.apply : run)(historyLabel, (tree, mint) => {
+      const createdKey = mint()
+      const created = createControl(tree, spec, createdKey)
+      if (!standard) return created
+      try {
+        return standardizeNewColumn(created, createdKey, standards.profile, standards.decisions, result.original.tree, mint)
+      } catch {
+        degraded = true
+        return created
+      }
+    })
     if (!outcome.ok) return outcome.error
     if (pick.source === 'synthetic') setSyntheticKeys((current) => new Set([...current, key]))
     setSelection(single(key))
-    setTab('properties')
+    setTab(standard ? 'standards' : 'properties')
+    if (standard) {
+      setStandardInsert(null)
+      setStandardsScope(null)
+      if (degraded) {
+        note('Column inserida sem o padrão: o conjunto de alterações foi recusado; revise na aba Padrões', 'warning')
+        return null
+      }
+    }
     const source = pick.source === 'document' ? `${elementTitle(pick.element)} (modelo do próprio arquivo)` : 'modelo sintético da ferramenta'
     if (kind === 'column') {
       note(
@@ -980,6 +1048,10 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
         })
       }
     }
+    if (!viewing && !multiple && selected.control === 'column' && selected.name) {
+      separator('sep-standards')
+      entries.push({ kind: 'action', id: 'standards-column', label: 'Aplicar padrão à Column', icon: ListChecks })
+    }
     if (advanced && !multiple) {
       separator('sep-technical')
       entries.push({ kind: 'action', id: 'source', label: 'Ver origem no SRD', icon: FileCode2 })
@@ -1023,6 +1095,9 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       }
       case 'move-band':
         moveSelectionToBand(argument)
+        return
+      case 'standards-column':
+        if (selected?.control === 'column' && selected.name) openStandards(selected.name)
         return
       case 'select-band': {
         const band = target?.kind === 'band' ? document.bands.find((item) => item.id === target.bandId) : undefined
@@ -1115,6 +1190,7 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
       ]
     : [
         { id: 'properties', label: 'Propriedades' },
+        { id: 'standards', label: 'Padrões' },
         { id: 'changes', label: `Alterações (${editor.changes})` },
         { id: 'source', label: 'Origem no SRD' },
         { id: 'diagnostics', label: `Diagnósticos (${document.diagnostics.length})` },
@@ -1417,6 +1493,22 @@ export function Workspace({ result, onOpen, onClose, onStatusChange, initialMode
                     />
                   </>
                 ))}
+              {activeTab === 'standards' && (
+                <StandardsPanel
+                  document={document}
+                  tree={editor.tree}
+                  original={result.original.tree}
+                  detail={propertiesView}
+                  state={standards}
+                  onStateChange={setStandards}
+                  onlyColumn={standardsScope}
+                  onShowAll={() => setStandardsScope(null)}
+                  onApply={applyStandards}
+                  onSelect={(id) => select(id, 'outside')}
+                  onInsertColumn={armStandardInsert}
+                  insertArmed={standardInsert}
+                />
+              )}
               {activeTab === 'changes' && (
                 <ChangesPanel report={editor.report} elementsById={elementsById} onSelect={(id) => select(id, 'outside')} onRestore={editor.restore} />
               )}

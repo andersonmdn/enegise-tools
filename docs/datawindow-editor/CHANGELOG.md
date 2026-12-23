@@ -1,5 +1,26 @@
 # DataWindow Editor — changelog
 
+## 0.1.0-beta.5 — 2026-12-23
+
+Padrões de DataWindow: analisar a conformidade das Columns com um perfil de padrões e aplicar as recomendações escolhidas.
+
+### Novo
+
+- Aba **Padrões** no modo Editar: resumo (Columns analisadas, conformes, com divergências, que requerem informação, não verificáveis e regras não aplicáveis), sem percentual quando algo não pôde ser verificado.
+- Cada Column mostra a **classificação** do campo (tabela de referência, Sim/Não, conjunto de opções, valor, número com máscara, data, data e hora, texto, texto com máscara) e de onde ela veio. Nada é deduzido do nome do campo: o que o SRD não informa é pedido.
+- **Recomendações** com propriedade, valor atual, recomendado e motivo: cor de fundo e borda das Columns, borda dos Texts (FreeForm ou Tabular, informado), cor do DataWindow, alinhamento por tipo, TAG (com complemento de consulta F2 opcional), estilo de edição e suas propriedades, limite, Required, Format, máscara, valores da CheckBox, lista vinculada (DropDownDW), Initial, regra de validação por modelo e mensagem de validação.
+- **Aplicar** uma recomendação, várias selecionadas ou todas as seguras, com prévia antes/depois. Tudo vira **uma única entrada do Ctrl+Z**; nada é aplicado pela metade, e cada alteração passa antes pela mesma conferência da exportação.
+- **Aplicar padrão à Column** no menu contextual de uma Column.
+- **Nova Column com padrão**: escolha o campo, informe o tipo e o que faltar, e posicione no desenho; a Column nasce configurada, na mesma operação da inserção.
+- **Perfil de padrões em JSON**, carregado e exportado na própria aba (nada é enviado nem guardado). O perfil embutido é só de demonstração, fictício.
+- Modo Simples com nomes comuns e modelos de validação; Avançado com os atributos do SRD, valores brutos e expressão personalizada (texto, nunca avaliado).
+
+### Limitações
+
+- NOT NULL e tamanho de campos numéricos não vêm do SRD: Required e Limit esperam a sua informação.
+- Trocar o estilo de edição recria a Column (mesmo nome e campo) sem os atributos do estilo anterior. A lista de opções de RadioButtons e DropDownListBox nunca é criada: só é usada a que já existe.
+- `initial`, `validation` e `validationmsg` são gravados na definição do campo em `table(...)`; essa forma, as demais formas gravadas e a troca de estilo ainda dependem de confirmação no PowerBuilder.
+
 ## 0.1.0-beta.4 — 2026-12-23
 
 Ações direto sobre os controles, com o botão direito.

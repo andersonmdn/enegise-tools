@@ -1,5 +1,6 @@
 import type { ElementCategory, LabAttr, LabElement } from '../model/types'
 import { hasHexMarker } from '../model/values'
+import { isSpecInsertable } from './column-spec'
 import {
   decodeInteger,
   decodeText,
@@ -366,10 +367,15 @@ export function catalogEntry(name: string): CatalogEntry | undefined {
   return CATALOG_BY_NAME.get(name.toLowerCase())
 }
 
-/** Pode ser acrescentado a uma instrução desta palavra-chave? Usado também pela exportação. */
+/**
+ * Pode ser acrescentado a uma instrução desta palavra-chave? Usado também pela exportação. Além do
+ * catálogo, os atributos de especificação de Column gravados pelos Padrões (`column-spec.ts`); a
+ * família do estilo de edição é conferida à parte pela exportação.
+ */
 export function isInsertable(keyword: string, name: string): boolean {
   const entry = catalogEntry(name)
-  return !!entry && (entry.insertable as readonly string[]).includes(keyword.toLowerCase())
+  if (entry && (entry.insertable as readonly string[]).includes(keyword.toLowerCase())) return true
+  return isSpecInsertable(keyword, name)
 }
 
 /** Atributos do catálogo ausentes no controle e que podem ser incluídos nele. */

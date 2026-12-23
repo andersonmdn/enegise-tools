@@ -89,3 +89,17 @@ No modo Editar, clique com o botão direito para ver as ações do que está sob
 - **No modo Visualizar:** só **Ver propriedades** (num controle) e **Selecionar banda** (no espaço vazio).
 
 Ações indisponíveis aparecem desabilitadas, com o motivo.
+
+### Padrões
+
+Ajudam a deixar as Columns no padrão da equipe, sem precisar conhecer todos os detalhes técnicos.
+
+1. No modo Editar, abra a aba **Padrões**.
+2. Carregue o **perfil da equipe** (arquivo JSON). Ele é lido só no navegador. Sem perfil, há uma demonstração fictícia.
+3. Leia o **resumo**: quantas Columns estão conforme e quantas divergem.
+4. Onde faltar informação (por exemplo, se o campo aceita nulo, o formato ou a mensagem), o editor pergunta. Ele não inventa valores.
+5. **Revise a prévia** e aplique em uma Column ou em lote. O lote é uma só alteração: **Ctrl+Z** desfaz tudo.
+6. Com o **botão direito** numa Column, use **Aplicar padrão à Column**.
+7. Ao inserir uma Column, use **Nova Column com padrão** para já criá-la configurada.
+
+Lembre-se de que o arquivo exportado ainda não foi validado no PowerBuilder. Veja as limitações em `LIMITACOES-CONHECIDAS.md`.
